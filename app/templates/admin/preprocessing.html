@@ -1,0 +1,260 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, empty_state, table_empty, demo_notice %}
+{% block title %}Preprocessing · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Preprocessing</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Leakage-aware pipeline</div>
+    <h1>Preprocessing</h1>
+    <p>Fit imputers and encoders on the training partition only, then persist a split-aware processed CSV and feature artifact for training.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.datasets') }}">{{ icon('table-2', 'i-sm') }} View dataset</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.training') }}">{{ icon('brain-circuit', 'i-sm') }} Go to training</a>
+  </div>
+</div>
+
+{% if not datasets %}
+<div class="card">
+  {{ empty_state('No dataset available', 'Upload a labelled CSV or seed the labelled synthetic demo dataset before preprocessing.', 'database', url_for('admin.upload'), 'Upload dataset') }}
+</div>
+{% else %}
+{% if datasets and datasets[0].is_synthetic %}{{ demo_notice() }}{% endif %}
+
+<div class="split-2-1" style="align-items:start">
+  <div class="card">
+    <div class="card-head">
+      <div><div class="eyebrow" style="margin-bottom:.2rem">Configuration</div><h3 style="margin:0">Start a preprocessing run</h3></div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('admin.preprocessing') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <div class="form-group span-2">
+            <label class="form-label" for="dataset_id">Dataset</label>
+            <select class="form-select" id="dataset_id" name="dataset_id" required>
+              {% for d in datasets %}
+              <option value="{{ d.id }}" {{ 'selected' if loop.first }}>
+                #{{ d.id }} · {{ d.name }} · {{ d.row_count|num }} rows{% if d.is_synthetic %} (synthetic){% endif %}
+              </option>
+              {% endfor %}
+            </select>
+            <div class="form-hint">The schema is validated when the upload is stored. Preprocessing re-detects the canonical columns from the CSV.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="validation_size">Validation fraction</label>
+            <input class="form-control" id="validation_size" name="validation_size" type="number" min="0" max="0.6" step="0.01" value="0.15" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="test_size">Test fraction</label>
+            <input class="form-control" id="test_size" name="test_size" type="number" min="0.01" max="0.6" step="0.01" value="0.15" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="max_categories">Max categories per column</label>
+            <input class="form-control" id="max_categories" name="max_categories" type="number" min="2" max="200" value="25" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="random_seed">Random seed</label>
+            <input class="form-control" id="random_seed" name="random_seed" type="number" value="42" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="imbalance_method">Imbalance strategy</label>
+            <select class="form-select" id="imbalance_method" name="imbalance_method">
+              <option value="smote-enn" selected>SMOTE-ENN (training partition only)</option>
+              <option value="smote">SMOTE</option>
+              <option value="class_weight">Class weights</option>
+              <option value="none">No resampling</option>
+            </select>
+            <div class="form-hint">Resampling is deferred to training and is never applied to validation or test rows.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sampling_strategy">Sampling strategy</label>
+            <input class="form-control" id="sampling_strategy" name="sampling_strategy" value="auto" placeholder="auto">
+          </div>
+          <div class="form-group span-2">
+            <label class="checkbox"><input type="checkbox" name="drop_duplicates" checked> Drop exact duplicate rows before splitting</label>
+          </div>
+        </div>
+
+        <div class="hr"></div>
+        <div class="eyebrow">Graph construction</div>
+        <div class="form-grid">
+          <div class="form-group span-2">
+            <label class="checkbox"><input type="checkbox" name="knn_edges" checked> Add k-nearest-neighbour similarity edges between transactions</label>
+            <div class="form-hint">Entity edges are always built from the stored categorical columns. Similarity edges are optional and are computed in a reduced PCA space.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="knn_neighbors">k neighbours</label>
+            <input class="form-control" id="knn_neighbors" name="knn_neighbors" type="number" min="2" max="60" value="10">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="neighbor_pca_dim">Neighbour PCA dimension</label>
+            <input class="form-control" id="neighbor_pca_dim" name="neighbor_pca_dim" type="number" min="2" max="64" value="16">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="embedding_dim">Graph embedding dimension</label>
+            <input class="form-control" id="embedding_dim" name="embedding_dim" type="number" min="8" max="256" value="32">
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">{{ icon('play', 'i-sm') }} Start preprocessing</button>
+          <span class="small muted">Runs in the background. This page polls the stored status.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div><div class="eyebrow" style="margin-bottom:.2rem">Rules</div><h3 style="margin:0">What this run guarantees</h3></div>
+    </div>
+    <div class="card-body">
+      <div class="timeline">
+        <div class="timeline-item">
+          <div class="timeline-dot">{{ icon('check-circle', 'i-sm') }}</div>
+          <div class="timeline-body"><div class="timeline-title">Train-only fit</div><div class="timeline-meta">Imputers, scalers, encoders, and category vocabularies are fitted on the training split only.</div></div>
+        </div>
+        <div class="timeline-item">
+          <div class="timeline-dot">{{ icon('git-branch', 'i-sm') }}</div>
+          <div class="timeline-body"><div class="timeline-title">Persisted split column</div><div class="timeline-meta">Every processed row keeps a <span class="mono">__split</span> value so training, validation, test, and threshold selection remain separate.</div></div>
+        </div>
+        <div class="timeline-item">
+          <div class="timeline-dot">{{ icon('shield-check', 'i-sm') }}</div>
+          <div class="timeline-body"><div class="timeline-title">No test leakage</div><div class="timeline-meta">Resampling is applied later, to the training partition only. Test labels are never used before the threshold is frozen.</div></div>
+        </div>
+      </div>
+      <div class="note-box" style="margin-top:.9rem">SMOTE-ENN needs enough minority examples. If a dataset is too small or completely unlabelled, the run will fail with a stored error rather than fabricating a result.</div>
+    </div>
+  </div>
+</div>
+
+<div class="card table-card" style="margin-top:1rem">
+  <div class="table-toolbar">
+    <div><div class="eyebrow" style="margin:0">History</div><strong>Preprocessing runs</strong></div>
+    <div class="spacer"></div>
+    <span class="badge">{{ runs|length }} run{{ '' if runs|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Run</th><th>Dataset</th><th>Status</th><th class="num">Rows before</th><th class="num">Rows after</th><th class="num">Train</th><th class="num">Validation</th><th class="num">Test</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+        <tr>
+          <td class="mono small">PRE-{{ '%05d'|format(run.id) }}</td>
+          <td class="small">#{{ run.dataset_id }} · {{ run.dataset.name if run.dataset else '—' }}</td>
+          <td>{{ status_badge(run.status) }}</td>
+          <td class="num">{{ run.rows_before|num }}</td>
+          <td class="num">{{ run.rows_after|num }}</td>
+          <td class="num">{{ run.train_rows|num }}</td>
+          <td class="num">{{ run.validation_rows|num }}</td>
+          <td class="num">{{ run.test_rows|num }}</td>
+          <td class="small muted">{{ run.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.preprocessing', run_id=run.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+        </tr>
+        {% else %}
+        {{ table_empty(10, 'No preprocessing runs yet', 'Configure and start a run above. The history will appear here.', 'sliders-horizontal') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if selected_run %}
+{% set report = selected_run.report_json or {} %}
+{% set config = selected_run.config_json or {} %}
+{% set splits = report.get('split_distribution', {}) %}
+{% set classes = report.get('class_distribution', {}) %}
+<div class="grid-2" style="margin-top:1rem;align-items:start">
+  <div class="card">
+    <div class="card-head">
+      <div><div class="eyebrow" style="margin-bottom:.2rem">Selected run</div><h3 style="margin:0">PRE-{{ '%05d'|format(selected_run.id) }}</h3></div>
+      {{ status_badge(selected_run.status) }}
+    </div>
+    <div class="card-body">
+      {% if selected_run.error %}<div class="alert alert-error"><div><strong>Run failed.</strong> {{ selected_run.error }}</div></div>{% endif %}
+      <div class="stat-row"><span class="label">Dataset</span><span class="value small">{{ selected_run.dataset.name if selected_run.dataset else '—' }}</span></div>
+      <div class="stat-row"><span class="label">Rows</span><span class="value">{{ selected_run.rows_before|num }} → {{ selected_run.rows_after|num }}</span></div>
+      <div class="stat-row"><span class="label">Split</span><span class="value">{{ splits.get('train', 0)|num }} / {{ splits.get('validation', 0)|num }} / {{ splits.get('test', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Fraud / legitimate</span><span class="value">{{ classes.get('fraud', 0)|num }} / {{ classes.get('legitimate', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Features after fit</span><span class="value">{{ report.get('feature_count', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Duplicates removed</span><span class="value">{{ report.get('duplicates_removed', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Unlabelled removed</span><span class="value">{{ report.get('unlabelled_rows_removed', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Processed artifact</span><span class="value small">{{ 'Saved' if selected_run.processed_path else 'Not saved' }}</span></div>
+      <div class="stat-row"><span class="label">Feature artifact</span><span class="value small">{{ 'Saved' if selected_run.artifact_path else 'Not saved' }}</span></div>
+      <div class="stat-row"><span class="label">Completed</span><span class="value small">{{ selected_run.completed_at|dt if selected_run.completed_at else '—' }}</span></div>
+      {% if selected_run.status == 'Queued' or selected_run.status == 'Running' %}
+      <div class="alert alert-info" style="margin-top:.8rem;margin-bottom:0">
+        {{ icon('loader', 'i-sm') }} <div>This run is still processing. The page refreshes automatically when it finishes.</div>
+      </div>
+      {% endif %}
+      {% if report.get('target_warning') %}<div class="alert alert-warning" style="margin-top:.8rem">{{ report.get('target_warning') }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Recovered configuration</div><h3 style="margin:0">Run settings</h3></div></div>
+    <div class="card-body">
+      <div class="stat-row"><span class="label">Validation fraction</span><span class="value">{{ config.get('validation_size', 0)|dec(2) }}</span></div>
+      <div class="stat-row"><span class="label">Test fraction</span><span class="value">{{ config.get('test_size', 0)|dec(2) }}</span></div>
+      <div class="stat-row"><span class="label">Max categories</span><span class="value">{{ config.get('max_categories', '—') }}</span></div>
+      <div class="stat-row"><span class="label">Random seed</span><span class="value">{{ config.get('random_seed', '—') }}</span></div>
+      <div class="stat-row"><span class="label">Imbalance</span><span class="value small">{{ (config.get('imbalance', {}) or {}).get('method', '—') }}</span></div>
+      <div class="stat-row"><span class="label">KNN edges</span><span class="value small">{{ 'Enabled' if (config.get('graph', {}) or {}).get('knn_edges') else 'Disabled' }}</span></div>
+      <div class="stat-row"><span class="label">k neighbours</span><span class="value">{{ (config.get('graph', {}) or {}).get('knn_neighbors', '—') }}</span></div>
+      <div class="stat-row"><span class="label">Graph embedding</span><span class="value">{{ (config.get('graph', {}) or {}).get('embedding_dim', '—') }}</span></div>
+      {% if report.get('feature_names') %}
+      <div class="eyebrow" style="margin-top:.9rem">Feature names</div>
+      <div class="feature-chips" style="margin-top:.4rem">
+        {% for name in report.get('feature_names', [])[:30] %}<span class="feature-chip"><span class="mono">{{ name }}</span></span>{% endfor %}
+        {% if report.get('feature_names', [])|length > 30 %}<span class="feature-chip">+{{ report.get('feature_names', [])|length - 30 }} more</span>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if selected_run.log_text or (report.get('preview_after')) %}
+<div class="card" style="margin-top:1rem">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Evidence</div><h3 style="margin:0">Run output</h3></div></div>
+  <div class="card-body">
+    {% if selected_run.log_text %}<pre class="log-panel">{{ selected_run.log_text }}</pre>{% endif %}
+    {% if report.get('preview_after') %}
+    <div class="eyebrow" style="margin-top:1rem">First processed rows</div>
+    <div class="table-wrap pre-scroll" style="margin-top:.4rem">
+      <table class="data-table" style="min-width:720px">
+        <thead><tr>{% for column in report.get('preview_after', [{}])[0].keys() %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for row in report.get('preview_after', []) %}
+          <tr>{% for value in row.values() %}<td class="small">{{ value if value is not none else '—' }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if selected_run and selected_run.status in ['Queued', 'Running'] %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS) return;
+  FS.poll({
+    url: {{ url_for('api.preprocessing_status', run_id=selected_run.id)|tojson }},
+    interval: 2200,
+    onData: function (data) {
+      var status = data.status || '';
+      var note = document.querySelector('.alert-info');
+      if (note && data.error) note.textContent = data.error;
+      if (status && status !== 'Queued' && status !== 'Running') window.location.reload();
+    }
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

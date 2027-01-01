@@ -1,0 +1,163 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state, table_empty, verdict_badge, risk_badge %}
+{% block title %}View Graphs · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>View Graphs</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Graph evidence</div>
+    <h1>Graphs</h1>
+    <p>Compare the stored graph construction for each completed scenario, then open a real prediction neighbourhood in the interactive explorer.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.results') }}">{{ icon('chart-no-axes-combined', 'i-sm') }} Metric results</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.user_predictions') }}">{{ icon('scan-search', 'i-sm') }} Predictions</a>
+  </div>
+</div>
+
+{% set graph_experiments = experiments|selectattr('scenario', 'in', ['gnn', 'hybrid'])|list %}
+{% if not experiments %}
+<div class="card">{{ empty_state('No completed experiments', 'Graphs are available after a GraphSAGE or hybrid experiment completes.', 'chart-spline', url_for('admin.training'), 'Go to training') }}</div>
+{% else %}
+<div class="grid-2" style="align-items:start;margin-bottom:1rem">
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Model comparison</div><h3 style="margin:0">Measured test metrics</h3></div></div>
+    <div class="card-body"><div class="chart-wrap"><canvas id="graphMetrics" aria-label="Experiment metric comparison"></canvas></div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Graph scale</div><h3 style="margin:0">Nodes and edges by experiment</h3></div></div>
+    <div class="card-body"><div class="chart-wrap"><canvas id="graphScale" aria-label="Graph size comparison"></canvas></div></div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Graph construction</div><h3 style="margin:0">Stored graph schema</h3></div><span class="badge">{{ graph_experiments|length }} graph model{{ '' if graph_experiments|length == 1 else 's' }}</span></div>
+  {% if graph_experiments %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Experiment</th><th>Scenario</th><th>Model</th><th class="num">Transaction nodes</th><th class="num">Entity nodes</th><th class="num">Directed edges</th><th class="num">Node features</th><th class="num">F1</th><th></th></tr></thead>
+      <tbody>
+        {% for exp in graph_experiments %}
+        {% set g = exp.graph_schema_json or {} %}
+        {% set m = exp.metrics_json or {} %}
+        <tr>
+          <td class="mono small">EXP-{{ '%05d'|format(exp.id) }}</td>
+          <td>{{ scenario_badge(exp.scenario) }}</td>
+          <td class="small">{{ exp.model_name }}</td>
+          <td class="num">{{ g.get('transaction_nodes', 0)|num }}</td>
+          <td class="num">{{ g.get('entity_nodes', 0)|num }}</td>
+          <td class="num">{{ g.get('edge_count', 0)|num }}</td>
+          <td class="num">{{ g.get('node_feature_dim', '—') }}</td>
+          <td class="num">{{ m.get('f1')|pct }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.results', experiment_id=exp.id) }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if graph_experiments[0].graph_schema_json %}
+  {% set g = graph_experiments[0].graph_schema_json %}
+  <div class="card-body" style="border-top:1px solid var(--border)">
+    <div class="eyebrow">Entity types in the graph</div>
+    <div class="feature-chips" style="margin-top:.45rem">
+      {% for name, count in (g.get('entity_counts', {}) or {}).items() %}
+      <span class="feature-chip"><span class="mono">{{ name }}</span> <strong>{{ count|num }}</strong></span>
+      {% endfor %}
+    </div>
+    <p class="tiny muted" style="margin-top:.6rem">Edges connect transactions that share an entity value, plus optional k-nearest-neighbour similarity edges computed in PCA space. All counts come from the stored dataset.</p>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state" style="padding:2rem 1rem">
+    <div class="icon-box">{{ icon('network') }}</div>
+    <h4>No GraphSAGE or hybrid experiment yet</h4>
+    <p>Scenario 2 and 3 build a transaction–entity graph. Tabular experiments do not, so no graph schema exists to display.</p>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('admin.training') }}">Train a graph scenario</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Explorer</div><h3 style="margin:0">Recent predictions with a stored graph</h3></div><span class="badge">{{ recent_predictions|length }}</span></div>
+  {% if recent_predictions %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Prediction</th><th>Transaction</th><th>Analyst</th><th>Model</th><th>Verdict</th><th>Risk</th><th class="num">Nodes</th><th class="num">Edges</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for p in recent_predictions %}
+        {% set g = p.graph_json or {} %}
+        <tr>
+          <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+          <td class="small mono">{{ p.transaction_id or '—' }}</td>
+          <td class="small">{{ p.user.full_name if p.user else '—' }}</td>
+          <td class="small">{{ p.model_name }}</td>
+          <td>{{ verdict_badge(p.predicted_label) }}</td>
+          <td>{{ risk_badge(p.risk_level) }}</td>
+          <td class="num">{{ g.get('statistics', {}).get('nodes', (g.get('nodes', [])|length)) }}</td>
+          <td class="num">{{ g.get('statistics', {}).get('edges', (g.get('edges', [])|length)) }}</td>
+          <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.graph_explorer', prediction_id=p.id) }}">{{ icon('network', 'i-sm') }} Explore</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state" style="padding:2rem 1rem">
+    <div class="icon-box">{{ icon('network') }}</div>
+    <h4>No graph-backed predictions yet</h4>
+    <p>Run a single prediction with a GraphSAGE or hybrid model from the user workspace. Its stored neighbourhood will appear here.</p>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.user_predictions') }}">View predicted results</a>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var colors = FS.chartColors();
+  var rows = [
+    {% for e in experiments %}{% set m = e.metrics_json or {} %}{% set g = e.graph_schema_json or {} %}{
+      label: {{ ('EXP-%05d'|format(e.id))|tojson }},
+      scenario: {{ e.scenario|tojson }},
+      accuracy: {{ m.get('accuracy')|tojson }},
+      precision: {{ m.get('precision')|tojson }},
+      recall: {{ m.get('recall')|tojson }},
+      f1: {{ m.get('f1')|tojson }},
+      tx: {{ g.get('transaction_nodes', 0)|tojson }},
+      entity: {{ g.get('entity_nodes', 0)|tojson }},
+      edges: {{ g.get('edge_count', 0)|tojson }}
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ];
+  if (!rows.length) return;
+
+  FS.chart('graphMetrics', {
+    type: 'bar',
+    data: { labels: rows.map(function (r) { return r.label; }), datasets: [
+      { label: 'Accuracy', data: rows.map(function (r) { return r.accuracy; }), backgroundColor: colors.c2 },
+      { label: 'Precision', data: rows.map(function (r) { return r.precision; }), backgroundColor: colors.c3 },
+      { label: 'Recall', data: rows.map(function (r) { return r.recall; }), backgroundColor: colors.c4 },
+      { label: 'F1', data: rows.map(function (r) { return r.f1; }), backgroundColor: colors.c5 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: { x: { grid: { display: false } }, y: { min: 0, max: 1, grid: { color: colors.grid } } } }
+  });
+
+  var graphRows = rows.filter(function (r) { return r.tx || r.entity; });
+  if (graphRows.length) {
+    FS.chart('graphScale', {
+      type: 'bar',
+      data: { labels: graphRows.map(function (r) { return r.label; }), datasets: [
+        { label: 'Transaction nodes', data: graphRows.map(function (r) { return r.tx; }), backgroundColor: colors.c2, stack: 'nodes' },
+        { label: 'Entity nodes', data: graphRows.map(function (r) { return r.entity; }), backgroundColor: colors.c4, stack: 'nodes' }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, grid: { color: colors.grid }, title: { display: true, text: 'Nodes' } } } }
+    });
+  } else {
+    var canvas = document.getElementById('graphScale');
+    if (canvas) canvas.parentElement.innerHTML = '<p class="small muted" style="padding:1rem 0">No graph scenario has completed yet.</p>';
+  }
+});
+</script>
+{% endblock %}

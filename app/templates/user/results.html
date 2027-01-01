@@ -1,0 +1,77 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, verdict_badge, risk_badge, scenario_badge, pagination as pagination_nav, table_empty %}
+{% block title %}View Results · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span><span>View Results</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Your prediction history</div>
+    <h1>View results</h1>
+    <p>Every transaction you have scored, with its stored verdict, risk band, and model evidence.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.performance') }}">{{ icon('gauge', 'i-sm') }} Performance</a>
+    <a class="btn btn-primary" href="{{ url_for('user.predict') }}">{{ icon('scan-line', 'i-sm') }} New prediction</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar" style="align-items:flex-start">
+    <form class="filter-row" method="get" action="{{ url_for('user.results') }}" style="flex-wrap:wrap">
+      <input class="form-control" type="search" name="search" value="{{ filters.get('search', '') }}" placeholder="Transaction ID or model…" aria-label="Search your results">
+      <select class="form-select" name="label" aria-label="Filter by verdict">
+        <option value="">All verdicts</option>
+        <option value="Fraud" {{ 'selected' if filters.get('label') == 'Fraud' }}>Fraud</option>
+        <option value="Legitimate" {{ 'selected' if filters.get('label') == 'Legitimate' }}>Legitimate</option>
+      </select>
+      <select class="form-select" name="model" aria-label="Filter by model">
+        <option value="">All models</option>
+        {% for m in models %}<option value="{{ m.model_name }}" {{ 'selected' if filters.get('model') == m.model_name }}>{{ m.model_name }}</option>{% endfor %}
+      </select>
+      <input class="form-control" type="date" name="start" value="{{ filters.get('start', '') }}" aria-label="Start date">
+      <input class="form-control" type="date" name="end" value="{{ filters.get('end', '') }}" aria-label="End date">
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon('filter', 'i-sm') }} Apply</button>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('user.results') }}">Reset</a>
+    </form>
+    <div class="spacer"></div>
+    <span class="badge">{{ pagination.total|num }} result{{ '' if pagination.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Prediction</th><th>Transaction</th><th>Scenario</th><th>Model</th><th>Verdict</th><th>Risk</th><th class="num">Probability</th><th class="num">Threshold</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for p in pagination.items %}
+        <tr>
+          <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+          <td class="small mono">{{ p.transaction_id or '—' }}</td>
+          <td>{{ scenario_badge(p.scenario) }}</td>
+          <td class="small">{{ p.model_name }}</td>
+          <td>{{ verdict_badge(p.predicted_label) }}</td>
+          <td>{{ risk_badge(p.risk_level) }}</td>
+          <td class="num">{{ p.probability|pct(2) }}</td>
+          <td class="num">{{ p.threshold|pct(1) }}</td>
+          <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions">
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('user.prediction_detail', prediction_id=p.id) }}" title="Prediction detail">{{ icon('eye', 'i-sm') }}</a>
+            {% if p.graph_json %}<a class="btn btn-ghost btn-sm" href="{{ url_for('user.graph_explorer', prediction_id=p.id) }}" title="Graph explorer">{{ icon('network', 'i-sm') }}</a>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {{ table_empty(10, 'No results match', 'Clear the filters, or score a new transaction to create your first result.', 'rows-3') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pagination.pages > 1 %}
+  <div class="card-body" style="padding-top:.4rem">
+    {{ pagination_nav(pagination) }}
+    <div class="tiny muted" style="text-align:center;margin-top:.4rem">Page {{ pagination.page }} of {{ pagination.pages }} · {{ pagination.total|num }} results</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="alert alert-info" style="margin-top:1rem">
+  {{ icon('info', 'i-sm') }}
+  <div>Predicted labels are model output, not confirmed fraud. These records do not carry verified ground-truth outcomes, so personal accuracy is not calculated. Model-level evaluation lives under <a href="{{ url_for('user.performance') }}">View Performance Results</a>.</div>
+</div>
+{% endblock %}

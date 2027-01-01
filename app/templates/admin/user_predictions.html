@@ -1,0 +1,80 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, verdict_badge, risk_badge, scenario_badge, pagination as pagination_nav, table_empty %}
+{% block title %}View User Predicted Results · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Predicted results</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Scored outcomes</div>
+    <h1>User predicted results</h1>
+    <p>Cross-analyst view of scored transactions with linked explanations and stored graph neighbourhoods. No ground-truth label is implied.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.history') }}">{{ icon('history', 'i-sm') }} Full history</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.graphs') }}">{{ icon('network', 'i-sm') }} Graph views</a>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  {{ icon('info', 'i-sm') }}
+  <div><strong>Predicted labels are model output, not confirmed fraud.</strong> These records have no verified outcome field, so no accuracy is calculated from them. Model-level test metrics live under View Results.</div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar" style="align-items:flex-start">
+    <form class="filter-row" method="get" action="{{ url_for('admin.user_predictions') }}" style="flex-wrap:wrap">
+      <input class="form-control" type="search" name="search" value="{{ filters.get('search', '') }}" placeholder="Transaction ID or model…" aria-label="Search transaction ID or model">
+      <select class="form-select" name="user_id" aria-label="Filter by user">
+        <option value="">All users</option>
+        {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if filters.get('user_id')|string == u.id|string }}>{{ u.full_name }}</option>{% endfor %}
+      </select>
+      <select class="form-select" name="label" aria-label="Filter by predicted label">
+        <option value="">All verdicts</option>
+        <option value="Fraud" {{ 'selected' if filters.get('label') == 'Fraud' }}>Fraud</option>
+        <option value="Legitimate" {{ 'selected' if filters.get('label') == 'Legitimate' }}>Legitimate</option>
+      </select>
+      <input class="form-control" type="date" name="start" value="{{ filters.get('start', '') }}" aria-label="Start date">
+      <input class="form-control" type="date" name="end" value="{{ filters.get('end', '') }}" aria-label="End date">
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon('filter', 'i-sm') }} Apply</button>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.user_predictions') }}">Reset</a>
+    </form>
+    <div class="spacer"></div>
+    <span class="badge">{{ pagination.total|num }} result{{ '' if pagination.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Prediction</th><th>User</th><th>Transaction</th><th>Scenario</th><th>Model</th><th>Verdict</th><th class="num">Probability</th><th class="num">Latency</th><th>Explanation</th><th>Graph</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for p in pagination.items %}
+        {% set explanation = p.explanation_json or {} %}
+        <tr>
+          <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+          <td class="small">{{ p.user.full_name if p.user else '—' }}</td>
+          <td class="small mono">{{ p.transaction_id or '—' }}</td>
+          <td>{{ scenario_badge(p.scenario) }}</td>
+          <td class="small">{{ p.model_name }}</td>
+          <td>{{ verdict_badge(p.predicted_label) }}</td>
+          <td class="num">{{ p.probability|pct(2) }}</td>
+          <td class="num">{{ p.latency_ms|dec(1) if p.latency_ms is not none else '—' }} ms</td>
+          <td class="small">{% if explanation.get('method') %}<span class="badge badge-info">{{ explanation.get('method') }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if p.graph_json %}<span class="badge badge-primary">Stored</span>{% else %}<span class="muted small">None</span>{% endif %}</td>
+          <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions">
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prediction_detail', prediction_id=p.id) }}" title="Prediction detail">{{ icon('eye', 'i-sm') }}</a>
+            {% if p.graph_json %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.graph_explorer', prediction_id=p.id) }}" title="Graph explorer">{{ icon('network', 'i-sm') }}</a>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {{ table_empty(12, 'No predicted results match', 'Clear the filters or ask an analyst to score a transaction.', 'scan-search') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pagination.pages > 1 %}
+  <div class="card-body" style="padding-top:.4rem">
+    {{ pagination_nav(pagination) }}
+    <div class="tiny muted" style="text-align:center;margin-top:.4rem">Showing page {{ pagination.page }} of {{ pagination.pages }} · {{ pagination.total|num }} total results</div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

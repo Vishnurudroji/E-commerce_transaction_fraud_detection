@@ -1,0 +1,83 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state, table_empty %}
+{% block title %}Model Registry · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Model registry</span>{% endblock %}
+{% block content %}
+{% set active = experiments|selectattr('is_active')|first %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Artifact registry</div>
+    <h1>Model registry</h1>
+    <p>Completed experiments and their stored artifacts. Activating a model only changes which completed experiment is offered first to analysts.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.results') }}">{{ icon('chart-no-axes-combined', 'i-sm') }} Results</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.training') }}">{{ icon('brain-circuit', 'i-sm') }} Train</a>
+  </div>
+</div>
+
+{% if active %}
+{% set m = active.metrics_json or {} %}
+<div class="card card-tint" style="margin-bottom:1rem">
+  <div class="card-body" style="display:flex;gap:1.5rem;align-items:flex-start;flex-wrap:wrap;justify-content:space-between">
+    <div>
+      <div class="eyebrow">Active model</div>
+      <h2 style="margin:.2rem 0 .35rem;font-size:1.3rem">EXP-{{ '%05d'|format(active.id) }} · {{ active.name }}</h2>
+      <div style="display:flex;gap:.45rem;flex-wrap:wrap">{{ scenario_badge(active.scenario) }}<span class="badge">{{ active.model_name }}</span><span class="badge">{{ active.model_version or 'unversioned' }}</span></div>
+      <p class="small muted" style="margin:.6rem 0 0">Trained {{ active.completed_at|dt }} on {{ active.dataset.name if active.dataset else 'unknown dataset' }}.</p>
+    </div>
+    <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(90px,1fr));gap:.6rem">
+      <div class="kpi" style="padding:.7rem"><div class="kpi-label">F1</div><div class="kpi-value" style="font-size:1.4rem">{{ m.get('f1')|pct }}</div></div>
+      <div class="kpi" style="padding:.7rem"><div class="kpi-label">Recall</div><div class="kpi-value" style="font-size:1.4rem">{{ m.get('recall')|pct }}</div></div>
+      <div class="kpi" style="padding:.7rem"><div class="kpi-label">ROC-AUC</div><div class="kpi-value" style="font-size:1.4rem">{{ m.get('roc_auc')|pct }}</div></div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">{{ icon('info', 'i-sm') }} <div>No model is active. Analysts can still choose any completed model from the prediction page.</div></div>
+{% endif %}
+
+<div class="card">
+  <div class="table-toolbar">
+    <div><div class="eyebrow" style="margin:0">All experiments</div><strong>Artifacts and activation</strong></div>
+    <div class="spacer"></div>
+    <span class="badge">{{ experiments|length }} record{{ '' if experiments|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Experiment</th><th>Scenario</th><th>Model</th><th>Version</th><th>Status</th><th class="num">F1</th><th class="num">Threshold</th><th class="num">Artifact</th><th>Completed</th><th></th></tr></thead>
+      <tbody>
+        {% for exp in experiments %}
+        {% set m = exp.metrics_json or {} %}
+        <tr class="{{ 'current' if exp.is_active }}">
+          <td class="small"><strong>{{ 'EXP-%05d'|format(exp.id) }}</strong><div class="tiny muted">{{ exp.name }}</div></td>
+          <td>{{ scenario_badge(exp.scenario) }}</td>
+          <td class="small">{{ exp.model_name }}</td>
+          <td class="mono tiny">{{ exp.model_version or '—' }}</td>
+          <td>{{ status_badge(exp.status) }}{% if exp.is_active %} <span class="badge badge-primary">Active</span>{% endif %}</td>
+          <td class="num">{{ m.get('f1')|pct }}</td>
+          <td class="num">{{ exp.threshold|dec(4) if exp.threshold is not none else '—' }}</td>
+          <td class="num">{% if exp.artifact_size %}{{ (exp.artifact_size / 1024)|dec(1) }} KB{% else %}—{% endif %}</td>
+          <td class="small muted">{{ exp.completed_at|dt('%d %b, %H:%M') if exp.completed_at else '—' }}</td>
+          <td class="actions">
+            {% if exp.status == 'Completed' %}
+            <form method="post" action="{{ url_for('admin.activate_model', experiment_id=exp.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm {{ 'btn-ghost' if exp.is_active else 'btn-secondary' }}" type="submit" {{ 'disabled' if exp.is_active }}>
+                {{ icon('check-circle', 'i-sm') }} {{ 'Active' if exp.is_active else 'Activate' }}
+              </button>
+            </form>
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.results', experiment_id=exp.id) }}">{{ icon('chart-no-axes-combined', 'i-sm') }}</a>
+            {% else %}
+            <span class="small muted">{{ exp.status }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {{ table_empty(10, 'No experiments registered', 'Train a scenario to create the first model artifact.', 'layers') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

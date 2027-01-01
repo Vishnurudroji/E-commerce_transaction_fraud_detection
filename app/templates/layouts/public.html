@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-theme="ocean">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FraudShield — advanced GNN + machine learning hybrid fraud detection for e-commerce transactions.">
+  <title>{% block title %}{{ app_name }} — {{ app_subtitle }}{% endblock %}</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('fraudshield-theme');
+        if (saved) document.documentElement.setAttribute('data-theme', saved);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fraudshield.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="public-shell">
+  {% include 'partials/icons.html' %}
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="public-nav">
+    <a class="brand" href="{{ url_for('main.index') }}" aria-label="{{ app_name }} home">
+      <span class="brand-mark">F</span>
+      <span>
+        <span class="brand-name">{{ app_name }}</span>
+        <span class="brand-sub">· Financial Security</span>
+      </span>
+    </a>
+
+    <button class="icon-btn mobile-only" type="button" data-public-nav-toggle aria-label="Open navigation">
+      {% from 'macros/ui.html' import icon %}{{ icon('menu') }}
+    </button>
+
+    <nav class="public-links" data-public-links aria-label="Primary">
+      <a href="{{ url_for('main.index') }}">Overview</a>
+      <a href="{{ url_for('main.methodology') }}">Methodology</a>
+      <a href="{{ url_for('main.projects') }}">Projects</a>
+      <a href="{{ url_for('main.docs') }}">Documentation</a>
+    </nav>
+
+    <div class="public-actions">
+      {% include 'partials/theme_menu.html' %}
+      {% if current_user.is_authenticated %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">
+          {{ icon('layout-dashboard', 'i-sm') }} Workspace
+        </a>
+      {% else %}
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('auth.login') }}">Sign in</a>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('auth.register') }}">Create account</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="main-content" class="public-main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div style="max-width:1440px;margin:1rem auto 0;padding:0 clamp(1rem,4vw,3.5rem)">
+        {% for category, message in messages %}
+          <div class="alert alert-{{ 'error' if category == 'error' else category }}" role="status">{{ message }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div>
+      <a class="brand" href="{{ url_for('main.index') }}">
+        <span class="brand-mark">F</span>
+        <span><span class="brand-name">{{ app_name }}</span><span class="brand-sub">Editorial Science</span></span>
+      </a>
+      <p class="small muted" style="max-width:330px;margin-top:1rem">
+        A leakage-aware hybrid fraud detection platform: tabular ML, GraphSAGE, and graph-informed fusion.
+      </p>
+      <p class="tiny muted">Version {{ app_version }} · {{ current_year }}</p>
+    </div>
+    <div>
+      <h5>Research</h5>
+      <a href="{{ url_for('main.methodology') }}">Methodology</a>
+      <a href="{{ url_for('main.docs') }}">Documentation</a>
+      <a href="{{ url_for('main.projects') }}">Project hub</a>
+    </div>
+    <div>
+      <h5>Workspace</h5>
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">Open dashboard</a>
+      {% else %}
+        <a href="{{ url_for('auth.login') }}">Sign in</a>
+        <a href="{{ url_for('auth.register') }}">Create account</a>
+      {% endif %}
+      <a href="{{ url_for('api.health') }}">API health</a>
+    </div>
+    <div class="footer-bottom">
+      <span>FraudShield is a research and portfolio system. Predictions are decision support, not legal proof.</span>
+      <span>Built with Flask · scikit-learn · PyTorch · vis-network</span>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

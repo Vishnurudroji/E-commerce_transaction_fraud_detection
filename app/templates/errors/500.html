@@ -1,0 +1,19 @@
+{% extends 'layouts/public.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Server error · {{ app_name }}{% endblock %}
+{% block content %}
+<section style="max-width:820px;margin:0 auto;padding:clamp(3rem,8vw,6rem) clamp(1rem,4vw,3.5rem)">
+  <div class="eyebrow">500 · Server error</div>
+  <h1 style="font-size:clamp(2.2rem,6vw,4rem);line-height:1.05;margin:.5rem 0 1rem">The run stopped unexpectedly.</h1>
+  <p style="font-size:1.05rem;color:var(--muted);max-width:600px">The database session was rolled back. No partial result is presented as a completed one. Check the stored run status before retrying.</p>
+  <div class="hero-actions" style="margin-top:1.6rem">
+    {% if current_user.is_authenticated %}
+    <a class="btn btn-primary" href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">{{ icon('layout-dashboard', 'i-sm') }} Workspace</a>
+    {% else %}
+    <a class="btn btn-primary" href="{{ url_for('auth.login') }}">{{ icon('log-in', 'i-sm') }} Sign in</a>
+    {% endif %}
+    <a class="btn btn-secondary" href="{{ url_for('main.index') }}">Overview</a>
+  </div>
+  <div class="note-box" style="margin-top:1.5rem">If the failure repeats, inspect the server log. Training and preprocessing errors are also stored on their run records and surfaced in the admin workspace.</div>
+</section>
+{% endblock %}

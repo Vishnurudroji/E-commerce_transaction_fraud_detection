@@ -1,0 +1,47 @@
+{% extends 'layouts/auth.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Create account · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="eyebrow">Shared authentication</div>
+  <h1>Create an analyst account.</h1>
+  <p class="muted" style="font-size:.88rem">New accounts receive the analyst role. Administrator access is never self-assigned.</p>
+
+  <div class="auth-toggle">
+    <a href="{{ url_for('auth.login') }}">Sign in</a>
+    <a class="active" href="{{ url_for('auth.register') }}">Create account</a>
+  </div>
+
+  <form method="post" action="{{ url_for('auth.register') }}" novalidate data-register-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-group">
+      <label class="form-label" for="full_name">Full name</label>
+      <input class="form-control" id="full_name" name="full_name" type="text" autocomplete="name" required minlength="2" value="{{ full_name or '' }}" placeholder="Ada Lovelace">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="email">Email address</label>
+      <input class="form-control" id="email" name="email" type="email" autocomplete="email" required value="{{ email or '' }}" placeholder="you@example.com">
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <div class="input-wrap">
+          <input class="form-control" id="password" name="password" type="password" autocomplete="new-password" required minlength="8" data-password-meter>
+          <button class="toggle-password" type="button" data-toggle-password="#password" aria-label="Show password">{{ icon('eye', 'i-sm') }}</button>
+        </div>
+        <div class="password-meter" data-password-strength aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <div class="form-hint">8+ characters with upper, lower, and a number.</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="confirm_password">Confirm password</label>
+        <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required minlength="8">
+      </div>
+    </div>
+    <label class="checkbox" style="margin-bottom:1rem">
+      <input type="checkbox" name="terms" value="1" required>
+      <span>I understand that FraudShield predictions are decision support, not proof of fraud, and that model metrics may describe synthetic demonstration data.</span>
+    </label>
+    <button class="btn btn-primary btn-block btn-lg" type="submit">{{ icon('user', 'i-sm') }} Create analyst account</button>
+  </form>
+</div>
+{% endblock %}

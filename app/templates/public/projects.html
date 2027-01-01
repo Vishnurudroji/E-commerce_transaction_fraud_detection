@@ -1,0 +1,68 @@
+{% extends 'layouts/public.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Project hub · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="landing-section" style="padding-bottom:1rem">
+  <div class="section-head">
+    <div class="eyebrow">Unified project hub</div>
+    <h1 style="font-size:clamp(2.6rem,4vw,4.2rem)">Six projects, one shell.</h1>
+    <p>The hub is designed for a unified multi-project deployment. This workspace ships Project 6 in full. Modules 1–5 are explicitly marked as external slots rather than being presented as integrated features.</p>
+  </div>
+  <div class="alert alert-info">
+    {{ icon('info', 'i-sm') }}
+    <div><strong>Integration note.</strong> The delivered codebase contains the shared authentication shell and Project 6. No Projects 1–5 source was present in the build workspace, so their functionality is not claimed here. The navigation and landing page label those slots honestly.</div>
+  </div>
+</section>
+
+<section class="landing-section" style="padding-top:0">
+  <div class="stack">
+    {% for project in projects %}
+    <article class="card" style="overflow:hidden;{{ 'border-color:var(--primary-2);box-shadow:var(--shadow)' if project.number == 6 }}">
+      <div style="display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:1rem;align-items:center;padding:1.2rem 1.3rem">
+        <div style="font-family:var(--font-display);font-size:2.4rem;color:{{ 'var(--primary-2)' if project.number == 6 else 'var(--muted)' }};line-height:1">0{{ project.number }}</div>
+        <div>
+          <div style="display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin-bottom:.25rem">
+            <h3 style="margin:0;font-size:1.25rem">{{ project.name }}</h3>
+            {% if project.number == 6 %}<span class="badge badge-primary">Active module</span>{% else %}<span class="badge">External module</span>{% endif %}
+          </div>
+          <div class="small muted">{{ project.domain }} · {{ project.note }}</div>
+        </div>
+        <div>
+          {% if project.number == 6 %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('main.index') }}#scenarios">Explore Project {{ icon('arrow-right', 'i-sm') }}</a>
+          {% else %}
+            <span class="badge">Reserved slot</span>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+
+  <div class="grid-2" style="margin-top:1.2rem">
+    <div class="card card-pad">
+      <div class="eyebrow">Shared shell</div>
+      <h3>What is actually shared</h3>
+      <ul class="small muted" style="padding-left:1.1rem;line-height:1.9;margin-bottom:0">
+        <li>Flask application factory and configuration</li>
+        <li>User and role model with normal password hashing</li>
+        <li>Session authentication and CSRF protection</li>
+        <li>Admin and analyst role enforcement on the server</li>
+        <li>Audit logging and database persistence</li>
+        <li>The nine-edition editorial design system</li>
+      </ul>
+    </div>
+    <div class="card card-pad">
+      <div class="eyebrow">Boundary</div>
+      <h3>What is not claimed</h3>
+      <ul class="small muted" style="padding-left:1.1rem;line-height:1.9;margin-bottom:0">
+        <li>No upstream project code was modified or re-tested.</li>
+        <li>No cross-project dataset or model sharing.</li>
+        <li>No production identity provider or SSO.</li>
+        <li>No real-time streaming ingestion.</li>
+        <li>No claim that synthetic demo metrics generalise.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+{% endblock %}

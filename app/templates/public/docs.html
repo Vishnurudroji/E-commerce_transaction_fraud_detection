@@ -1,0 +1,128 @@
+{% extends 'layouts/public.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Documentation · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="landing-section">
+  <div class="section-head">
+    <div class="eyebrow">Documentation</div>
+    <h1 style="font-size:clamp(2.6rem,4vw,4.2rem)">Operate the system.</h1>
+    <p>Everything needed to run FraudShield locally, exercise the three scenarios, and interpret the evidence honestly.</p>
+  </div>
+
+  <div class="split" style="align-items:start">
+    <div class="stack">
+      <div class="card card-pad">
+        <div class="eyebrow">Quick start</div>
+        <h3>Local run</h3>
+        <pre class="log-panel" style="margin:.7rem 0 0">cd FraudShield
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+
+# optional: enable local demo accounts
+$env:ENABLE_DEMO_ACCOUNTS="true"
+python run.py</pre>
+        <p class="small muted" style="margin-top:.8rem">Open <span class="mono">http://127.0.0.1:5000/project-6/fraudshield/</span>. Demo credentials are shown on the sign-in page only when the flag is enabled.</p>
+      </div>
+
+      <div class="card card-pad">
+        <div class="eyebrow">Roles</div>
+        <h3>Two server-enforced workspaces</h3>
+        <div class="grid-2" style="margin-top:.6rem">
+          <div>
+            <h4 style="font-family:var(--font-body);font-size:.82rem">Administrator</h4>
+            <ul class="small muted" style="padding-left:1rem;line-height:1.8">
+              <li>Upload and validate datasets</li>
+              <li>Run preprocessing and training</li>
+              <li>Evaluate held-out performance</li>
+              <li>Inspect users, histories, and predicted results</li>
+              <li>Activate a model and read the audit trail</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="font-family:var(--font-body);font-size:.82rem">Analyst</h4>
+            <ul class="small muted" style="padding-left:1rem;line-height:1.8">
+              <li>Test one transaction or a batch CSV</li>
+              <li>View only their own predictions</li>
+              <li>Inspect local explanations</li>
+              <li>Open graph evidence for their predictions</li>
+              <li>Read model-level performance, not personal accuracy claims</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-pad">
+        <div class="eyebrow">Data contract</div>
+        <h3>Accepted CSV schema</h3>
+        <p class="small muted">A binary target and a transaction amount are required. Common Kaggle-style column names and spelling variants are detected automatically.</p>
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:10px">
+          <table class="data-table" style="min-width:520px">
+            <thead><tr><th>Canonical</th><th>Required</th><th>Examples</th></tr></thead>
+            <tbody>
+              <tr><td class="strong">target</td><td><span class="badge badge-danger">Yes</span></td><td class="small">Is Fraudulent, fraud, label, class</td></tr>
+              <tr><td class="strong">amount</td><td><span class="badge badge-danger">Yes</span></td><td class="small">Transaction Amount, amount, value</td></tr>
+              <tr><td>transaction_id</td><td><span class="badge">No</span></td><td class="small">Transaction ID, order id</td></tr>
+              <tr><td>timestamp</td><td><span class="badge">No</span></td><td class="small">Transaction Date, datetime</td></tr>
+              <tr><td>device / ip</td><td><span class="badge">No</span></td><td class="small">Device Used, IP Address</td></tr>
+              <tr><td>addresses</td><td><span class="badge">No</span></td><td class="small">Shipping / Billing Address</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tiny muted" style="margin-top:.6rem">UTF-8 and Latin-1 CSV encodings are attempted. Uploads above the configured row or size limit are rejected.</p>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card card-pad">
+        <div class="eyebrow">JSON API</div>
+        <h3>Selected endpoints</h3>
+        <div class="stack" style="gap:.45rem;margin-top:.6rem">
+          {% for method, path, note in [
+            ('GET', '/api/project-6/fraudshield/health', 'Public health and model count'),
+            ('GET', '/api/project-6/fraudshield/stats', 'Public dashboard counters'),
+            ('POST', '/api/project-6/fraudshield/predict', 'Authenticated single prediction'),
+            ('POST', '/api/project-6/fraudshield/batch', 'Authenticated batch CSV'),
+            ('GET', '/api/project-6/fraudshield/graph/&lt;id&gt;', 'Owner/admin graph evidence'),
+            ('POST', '/api/project-6/fraudshield/admin/train', 'Admin training start'),
+            ('GET', '/api/project-6/fraudshield/experiments/&lt;id&gt;/status', 'Training status and logs')
+          ] %}
+          <div style="display:grid;grid-template-columns:52px 1fr;gap:.6rem;padding:.5rem 0;border-bottom:1px solid var(--border)">
+            <span class="badge badge-primary">{{ method }}</span>
+            <div>
+              <div class="mono tiny" style="word-break:break-all">{{ path|safe }}</div>
+              <div class="tiny muted">{{ note }}</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="tiny muted" style="margin-top:.7rem">State-changing JSON requests require the session cookie and the CSRF token from the page meta tag.</p>
+      </div>
+
+      <div class="card card-pad">
+        <div class="eyebrow">Docker</div>
+        <h3>Container run</h3>
+        <pre class="log-panel" style="margin:.7rem 0 0">docker build -t fraudshield .
+docker run -p 5000:5000 \
+  -e FRAUDSHIELD_SECRET_KEY="replace-me" \
+  -e ENABLE_DEMO_ACCOUNTS="false" \
+  fraudshield</pre>
+        <p class="tiny muted" style="margin-top:.6rem">The container runs a production-style configuration. Demo accounts are rejected in production.</p>
+      </div>
+
+      <div class="card card-pad">
+        <div class="eyebrow">Tests</div>
+        <h3>Verification</h3>
+        <pre class="log-panel" style="margin:.7rem 0 0">pytest -q</pre>
+        <p class="small muted" style="margin-top:.6rem">Tests cover authentication, RBAC, upload validation, preprocessing leakage controls, threshold selection, inference, and API authorization. See <span class="mono">TESTING.md</span> for the manual evidence checklist.</p>
+      </div>
+
+      <div class="card card-pad">
+        <div class="eyebrow">Known limits</div>
+        <h3>Read before citing</h3>
+        <p class="small muted" style="margin:0">Synthetic demo metrics are not benchmark evidence. GraphSAGE is implemented in pure PyTorch and trained transductively. Explanations are local and associative. The system does not prove fraud, and it does not include a production identity provider, streaming ingestion, or upstream project modules.</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

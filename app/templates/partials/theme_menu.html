@@ -1,0 +1,28 @@
+{% from 'macros/ui.html' import icon %}
+<div class="dropdown" data-dropdown>
+  <button class="icon-btn" type="button" data-dropdown-toggle aria-haspopup="true" aria-expanded="false" title="Change colour edition (9 available)">
+    {{ icon('palette') }}
+    <span class="visually-hidden">Change colour edition</span>
+  </button>
+  <div class="dropdown-menu theme-menu" role="menu">
+    <div style="padding:.45rem .6rem .3rem">
+      <div class="eyebrow" style="margin:0">Colour editions</div>
+      <div class="tiny muted">One layout · nine semantic token sets</div>
+    </div>
+    <div class="dropdown-sep"></div>
+    {% for edition in theme_editions %}
+    <button class="theme-option" type="button" data-theme-choice="{{ edition.id }}" role="menuitemradio" aria-checked="false">
+      <span class="swatches">
+        <span class="swatch" style="background:{{ edition.primary }}"></span>
+        <span class="swatch" style="background:{{ edition.accent }}"></span>
+        <span class="swatch" style="background:{{ edition.bg }}"></span>
+      </span>
+      <span style="min-width:0">
+        <span class="theme-name">{{ edition.name }}</span>
+        <span class="theme-vibe" style="display:block">{{ edition.vibe }}</span>
+      </span>
+      <span class="theme-check" style="margin-left:auto;color:var(--primary-2);display:none">{{ icon('check-circle', 'i-sm') }}</span>
+    </button>
+    {% endfor %}
+  </div>
+</div>

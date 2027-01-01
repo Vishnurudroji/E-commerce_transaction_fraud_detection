@@ -1,0 +1,130 @@
+{% extends 'layouts/public.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Methodology · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="landing-section">
+  <div class="section-head">
+    <div class="eyebrow">Methodology</div>
+    <h1 style="font-size:clamp(2.6rem,4vw,4.2rem)">Leakage-aware by construction.</h1>
+    <p>The scientific claim is deliberately narrow: measure what graph structure adds under a shared, auditable protocol. Everything below is implemented in the delivered code.</p>
+  </div>
+
+  <div class="grid-2" style="align-items:start">
+    <div class="card card-pad">
+      <div class="eyebrow">1 · Splitting</div>
+      <h3>Fixed partitions, stratified where possible</h3>
+      <p class="small muted">Rows are split once into train, validation, and test partitions using a fixed seed. The split labels are persisted alongside engineered rows, so every experiment and evaluation reuses the same partition.</p>
+      <div class="steps">
+        <div class="step"><span class="step-num">T</span><span>Train: scaling, encoding, SMOTE-ENN, and model fitting.</span></div>
+        <div class="step"><span class="step-num">V</span><span>Validation: early stopping and decision-threshold selection only.</span></div>
+        <div class="step"><span class="step-num">S</span><span>Test: one frozen threshold, reported after selection.</span></div>
+      </div>
+    </div>
+
+    <div class="card card-pad">
+      <div class="eyebrow">2 · Feature engineering</div>
+      <h3>Stateless features, fitted transforms</h3>
+      <p class="small muted">Amount, quantity, time, address-match, and categorical fields are engineered without using the target. Median imputation, min–max scaling, and one-hot encoding are then fitted on the training partition only.</p>
+      <div class="table-wrap" style="margin-top:.5rem">
+        <table class="comparison-table">
+          <thead><tr><th>Risk signal</th><th>Feature</th></tr></thead>
+          <tbody>
+            <tr><td>Unusual amount</td><td class="mono tiny">amount, amount_log, high_amount</td></tr>
+            <tr><td>Odd timing</td><td class="mono tiny">transaction_hour, late_night, hour_sin/cos</td></tr>
+            <tr><td>Mismatch</td><td class="mono tiny">shipping_billing_match</td></tr>
+            <tr><td>Account recency</td><td class="mono tiny">account_age_days, account_age_bin</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:1rem;align-items:start">
+    <div class="card card-pad">
+      <div class="eyebrow">3 · Imbalance</div>
+      <h3>SMOTE-ENN on train only</h3>
+      <p class="small muted">The default pipeline oversamples the minority class with SMOTE and cleans noisy boundaries with edited nearest neighbours. It is applied after the split and never to validation or test rows.</p>
+      <div class="note-box">If the minority class has fewer than two examples, resampling is skipped safely and logged. If SMOTE-ENN raises a value error, training continues on the original training rows and the log states why.</div>
+      <p class="small muted" style="margin-top:.8rem">GraphSAGE uses a positive-class weight in the BCE loss instead of synthetic graph nodes.</p>
+    </div>
+
+    <div class="card card-pad">
+      <div class="eyebrow">4 · Thresholds</div>
+      <h3>Validation-only selection</h3>
+      <p class="small muted">Candidate thresholds from the configured grid are scored on validation predictions. The default objective is F1 subject to a minimum precision constraint; if no candidate meets it, the best unconstrained threshold is used and the fallback is logged.</p>
+      <div class="table-wrap" style="margin-top:.5rem">
+        <table class="comparison-table">
+          <thead><tr><th>Rule</th><th>Implementation</th></tr></thead>
+          <tbody>
+            <tr><td>Selection data</td><td>Validation probabilities only</td></tr>
+            <tr><td>Test usage</td><td>Frozen threshold, no tuning</td></tr>
+            <tr><td>Missing validation</td><td>Default 0.5, explicitly labelled</td></tr>
+            <tr><td>Output</td><td>Threshold report + frontier</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card card-pad" style="margin-top:1rem">
+    <div class="eyebrow">5 · Graph construction</div>
+    <h3>Transactions and shared entities</h3>
+    <div class="grid-2">
+      <div>
+        <p class="small muted">Transaction nodes carry the transformed tabular feature vector. Entity nodes represent device, payment method, category, IP, shipping address, billing address, and binned age/quantity values. Edges connect a transaction to its entities and back.</p>
+        <p class="small muted">Optional k-nearest-neighbour edges connect similar transactions in a PCA-reduced feature space. Entity node features combine a one-hot entity type with a deterministic SHA-256 hash sketch of the entity value.</p>
+      </div>
+      <div>
+        <div class="stat-row"><span class="label">Labels</span><span class="value">Transaction nodes only</span></div>
+        <div class="stat-row"><span class="label">Loss mask</span><span class="value">Train transactions</span></div>
+        <div class="stat-row"><span class="label">Early stopping</span><span class="value">Validation transactions</span></div>
+        <div class="stat-row"><span class="label">GraphSAGE</span><span class="value">2-layer mean aggregation</span></div>
+        <div class="stat-row"><span class="label">Framework</span><span class="value">Pure PyTorch</span></div>
+      </div>
+    </div>
+    <div class="note-box" style="margin-top:.9rem"><strong>Transductive caveat.</strong> GraphSAGE training uses the full graph structure for message passing, so test-node features participate in aggregation during inference. Reported test metrics are therefore transductive, not a strict inductive deployment estimate. Single-transaction inference rebuilds a reference graph and adds the new row.</div>
+  </div>
+
+  <div class="grid-2" style="margin-top:1rem;align-items:start">
+    <div class="card card-pad">
+      <div class="eyebrow">6 · Hybrid fusion</div>
+      <h3>Graph embeddings plus tabular signal</h3>
+      <p class="small muted">The hybrid scenario takes the GraphSAGE transaction embeddings, reduces them with PCA fitted on training embeddings only, and concatenates them with the tabular matrix. Random Forest, Gradient Boosting, or the ANN then produces the final probability.</p>
+      <p class="small muted">An optional extra column adds the GNN probability. It is off by default to avoid double-counting the same signal.</p>
+    </div>
+    <div class="card card-pad">
+      <div class="eyebrow">7 · Explanations</div>
+      <h3>Method-specific, not universal</h3>
+      <ul class="small muted" style="padding-left:1.1rem;line-height:1.9;margin-bottom:0">
+        <li><strong>Random Forest / Gradient Boosting:</strong> SHAP TreeExplainer, signed values for the fraud class.</li>
+        <li><strong>ANN / MLP:</strong> occlusion-based local sensitivity, explicitly not SHAP.</li>
+        <li><strong>GraphSAGE:</strong> actual k-hop neighbourhood and shared entities, labelled as associative evidence.</li>
+        <li><strong>Hybrid:</strong> classifier explanation plus graph evidence.</li>
+        <li>No explanation is presented as causal proof.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card card-pad" style="margin-top:1rem">
+    <div class="eyebrow">8 · Reporting</div>
+    <h3>What the dashboards show</h3>
+    <p class="small muted">Accuracy, precision, recall, F1, ROC AUC, PR AUC, false-positive/negative rates, confusion matrices, ROC and PR curves, training time, artifact size, and inference latency are computed from the held-out test partition. User-level personal accuracy is not reported because analyst predictions have no verified ground-truth labels.</p>
+    <div class="alert alert-warning" style="margin-top:.8rem;margin-bottom:0">
+      {{ icon('alert-triangle', 'i-sm') }}
+      <div>The bundled demonstration dataset is synthetic. Any metric produced from it describes that sample only and must not be cited as real-world fraud detection performance.</div>
+    </div>
+  </div>
+
+  <div class="card card-pad" style="margin-top:1rem">
+    <div class="eyebrow">References</div>
+    <h3>Methods used</h3>
+    <ul class="small muted" style="padding-left:1.1rem;line-height:1.9;margin-bottom:0">
+      <li>Hamilton, Ying &amp; Leskovec (2017). Inductive Representation Learning on Large Graphs. <em>NeurIPS</em>.</li>
+      <li>Chawla et al. (2002). SMOTE: Synthetic Minority Over-sampling Technique. <em>JAIR</em>.</li>
+      <li>Batista, Prati &amp; Monard (2004). A study of the behavior of several methods for balancing machine learning training data. <em>SIGKDD Explorations</em>.</li>
+      <li>Lundberg &amp; Lee (2017). A Unified Approach to Interpreting Model Predictions. <em>NeurIPS</em>.</li>
+      <li>Chen &amp; Guestrin (2016). XGBoost: A Scalable Tree Boosting System. <em>KDD</em> (context for boosted-tree baselines).</li>
+    </ul>
+  </div>
+</section>
+{% endblock %}

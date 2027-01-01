@@ -1,0 +1,341 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state %}
+{% block title %}Test / Predict Data · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span><span>Test / Predict</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Score a transaction</div>
+    <h1>Test / predict data</h1>
+    <p>Score one transaction against a completed model, or upload a CSV for batch scoring. Results are stored in your history with the explanation that was generated at prediction time.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.results') }}">{{ icon('rows-3', 'i-sm') }} View results</a>
+    <a class="btn btn-primary" href="{{ url_for('user.performance') }}">{{ icon('gauge', 'i-sm') }} Performance</a>
+  </div>
+</div>
+
+{% if not models %}
+<div class="card">{{ empty_state('No completed model', 'An administrator must finish training before you can score transactions.', 'brain-circuit') }}</div>
+{% else %}
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="table-toolbar">
+    <form method="get" action="{{ url_for('user.predict') }}" class="filter-row" style="align-items:center">
+      <label class="form-label" for="experiment_id" style="margin:0">Model</label>
+      <select class="form-select" id="experiment_id" name="experiment_id" onchange="this.form.submit()">
+        {% for m in models %}
+        <option value="{{ m.id }}" {{ 'selected' if selected and selected.id == m.id }}>EXP-{{ '%05d'|format(m.id) }} · {{ m.model_name }} · {{ m.scenario }}{% if m.is_active %} (active){% endif %}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-secondary btn-sm" type="submit">Load</button></noscript>
+    </form>
+    <div class="spacer"></div>
+    {% if selected %}
+    <div style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center">
+      {{ scenario_badge(selected.scenario) }}
+      <span class="badge">threshold {{ selected.threshold|dec(4) }}</span>
+      {% if selected.dataset and selected.dataset.is_synthetic %}<span class="badge badge-warning">data</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+
+
+<div class="split-2-1" style="align-items:start">
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Single transaction</div><h3 style="margin:0">Enter the available fields</h3></div><span class="badge">{{ selected.model_name }}</span></div>
+    <div class="card-body">
+      <form id="predict-form" autocomplete="off">
+        <input type="hidden" name="experiment_id" value="{{ selected.id }}">
+        <div class="section-kicker">Transaction</div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label" for="transaction_id">Transaction ID</label>
+            <input class="form-control" id="transaction_id" name="transaction_id" type="text" maxlength="120" placeholder="TXN-100245">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="amount">Transaction amount <span style="color:var(--danger)">*</span></label>
+            <input class="form-control" id="amount" name="amount" type="number" min="0" step="0.01" placeholder="249.99" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="quantity">Quantity</label>
+            <input class="form-control" id="quantity" name="quantity" type="number" min="1" step="1" value="1">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="timestamp">Transaction timestamp</label>
+            <input class="form-control" id="timestamp" name="timestamp" type="datetime-local">
+            <div class="form-hint">Used to derive hour, day, and business-hours features.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="transaction_hour">Hour override</label>
+            <input class="form-control" id="transaction_hour" name="transaction_hour" type="number" min="0" max="23" step="1" placeholder="14">
+            <div class="form-hint">Optional. Ignored when a timestamp is supplied.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="payment_method">Payment method</label>
+            {% set pm = input_metadata.get('payment_method', {}) %}
+            {% if pm.get('choices') %}
+            <select class="form-select" id="payment_method" name="payment_method">
+              <option value="">Unknown / not supplied</option>
+              {% for choice in pm.get('choices', []) %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}
+            </select>
+            {% else %}
+            <input class="form-control" id="payment_method" name="payment_method" type="text" placeholder="credit_card">
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="section-kicker">Customer</div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label" for="customer_id">Customer ID</label>
+            <input class="form-control" id="customer_id" name="customer_id" type="text" placeholder="CUST-2045">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="customer_age">Customer age</label>
+            <input class="form-control" id="customer_age" name="customer_age" type="number" min="16" max="110" step="1" placeholder="34">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="account_age_days">Account age (days)</label>
+            <input class="form-control" id="account_age_days" name="account_age_days" type="number" min="0" step="1" placeholder="120">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="customer_location">Customer location</label>
+            <input class="form-control" id="customer_location" name="customer_location" type="text" placeholder="London">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="device">Device</label>
+            <input class="form-control" id="device" name="device" type="text" placeholder="mobile">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product_category">Product category</label>
+            {% set pc = input_metadata.get('product_category', {}) %}
+            {% if pc.get('choices') %}
+            <select class="form-select" id="product_category" name="product_category">
+              <option value="">Unknown / not supplied</option>
+              {% for choice in pc.get('choices', []) %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}
+            </select>
+            {% else %}
+            <input class="form-control" id="product_category" name="product_category" type="text" placeholder="electronics">
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="section-kicker">Network and addresses</div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="ip">IP address</label>
+            <input class="form-control" id="ip" name="ip" type="text" placeholder="203.0.113.24">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="shipping_address">Shipping address</label>
+            <input class="form-control" id="shipping_address" name="shipping_address" type="text" placeholder="12 Market Street">
+          </div>
+          <div class="form-group span-2">
+            <label class="form-label" for="billing_address">Billing address</label>
+            <input class="form-control" id="billing_address" name="billing_address" type="text" placeholder="12 Market Street">
+            <div class="form-hint">A shipping/billing mismatch is a model feature, not a fraud verdict.</div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" id="predict-submit">{{ icon('scan-line', 'i-sm') }} Score transaction</button>
+          <button class="btn btn-ghost" type="reset">Reset fields</button>
+          <span class="small muted">Only the amount is required. Missing fields are imputed from training statistics.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card" id="result-card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Result</div><h3 style="margin:0" id="result-title">Awaiting a transaction</h3></div></div>
+      <div class="card-body" id="result-body">
+        <p class="small muted" style="margin:0">Submit the form to score a transaction. The result, explanation, threshold, and latency will be stored in your history.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Batch scoring</div><h3 style="margin:0">Upload a CSV</h3></div></div>
+      <div class="card-body">
+        <form id="batch-form" enctype="multipart/form-data">
+          <div class="form-group">
+            <label class="form-label" for="batch-file">CSV file</label>
+            <input class="form-control" id="batch-file" name="file" type="file" accept=".csv,text/csv" required>
+            <div class="form-hint">Must contain an amount column. Maximum {{ config.MAX_BATCH_ROWS|num }} rows. Use the same model selected above.</div>
+          </div>
+          <div class="form-actions" style="margin-top:0">
+            <button class="btn btn-secondary" type="submit" id="batch-submit">{{ icon('upload', 'i-sm') }} Start batch</button>
+          </div>
+        </form>
+        <div id="batch-status" style="display:none;margin-top:.7rem">
+          <div class="stat-row"><span class="label">Status</span><span class="value" id="batch-status-label">Queued</span></div>
+          <div class="stat-row"><span class="label">Rows</span><span class="value" id="batch-status-count">0 / 0</span></div>
+          <div class="progress" style="margin:.4rem 0"><span id="batch-progress" style="width:0%"></span></div>
+          <div id="batch-links" style="display:none;margin-top:.5rem"></div>
+          <div id="batch-error" class="alert alert-error" style="display:none;margin-top:.5rem"></div>
+        </div>
+        <div class="note-box" style="margin-top:.8rem">Batch rows are scored independently. Download the results CSV when the job finishes; failed rows are listed separately.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if selected %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS) return;
+  var form = document.getElementById('predict-form');
+  var submit = document.getElementById('predict-submit');
+  var resultCard = document.getElementById('result-card');
+  var resultTitle = document.getElementById('result-title');
+  var resultBody = document.getElementById('result-body');
+  var predictUrl = {{ url_for('api.predict')|tojson }};
+  var batchUrl = {{ url_for('api.batch')|tojson }};
+  var detailBase = {{ url_for('user.prediction_detail', prediction_id=0)|tojson }};
+  var graphBase = {{ url_for('user.graph_explorer', prediction_id=0)|tojson }};
+  function detailUrl(id) { return detailBase.replace(/0$/, String(id)); }
+  function graphUrl(id) { return graphBase.replace(/0$/, String(id)); }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var data = {};
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (!el.name) return;
+      if (el.value === '') return;
+      data[el.name] = el.value;
+    });
+    if (data.amount === undefined) {
+      FS.toast('Transaction amount is required.', 'warning');
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = 'Scoring…';
+    FS.postJSON(predictUrl, data).then(function (payload) {
+      var r = payload.data || payload;
+      renderResult(r);
+      FS.toast('Prediction stored as PRD-' + String(r.prediction_id).padStart(6, '0') + '.', 'success');
+    }).catch(function (error) {
+      FS.toast(error.message || 'Prediction failed.', 'error');
+      resultTitle.textContent = 'Prediction failed';
+      resultBody.innerHTML = '<div class="alert alert-error" style="margin:0">' + FS.escapeHtml(error.message || 'Unknown error') + '</div>';
+    }).finally(function () {
+      submit.disabled = false;
+      submit.textContent = 'Score transaction';
+    });
+  });
+
+  function renderResult(r) {
+    var isFraud = r.predicted_label === 'Fraud';
+    var isReview = r.risk_level === 'Review';
+    var banner = isFraud ? 'fraud' : (isReview ? 'review' : 'legitimate');
+    var explanation = r.explanation || {};
+    var contributions = explanation.contributions || [];
+    var graph = r.graph || null;
+    resultTitle.textContent = 'PRD-' + String(r.prediction_id).padStart(6, '0');
+    var html = '';
+    html += '<div class="result-banner ' + banner + '" style="padding:1rem">';
+    html += '<div class="tiny" style="text-transform:uppercase;letter-spacing:.08em;opacity:.7">Fraud probability</div>';
+    html += '<div class="probability" style="font-size:2.2rem">' + FS.fmtPct(r.probability, 2) + '</div>';
+    html += '<div class="small">Threshold ' + FS.fmtPct(r.threshold, 2) + ' · ' + FS.escapeHtml(r.model || '') + '</div>';
+    html += '</div>';
+    html += '<div class="stat-row"><span class="label">Verdict</span><span class="value">' + FS.escapeHtml(r.predicted_label) + '</span></div>';
+    html += '<div class="stat-row"><span class="label">Risk band</span><span class="value">' + FS.escapeHtml(r.risk_level) + '</span></div>';
+    html += '<div class="stat-row"><span class="label">Latency</span><span class="value">' + Number(r.latency_ms || 0).toFixed(2) + ' ms</span></div>';
+    if (r.gnn_probability !== null && r.gnn_probability !== undefined) {
+      html += '<div class="stat-row"><span class="label">GNN probability</span><span class="value">' + FS.fmtPct(r.gnn_probability, 2) + '</span></div>';
+    }
+    html += '<div class="hr"></div>';
+    html += '<div class="eyebrow">' + FS.escapeHtml(explanation.method_label || 'Explanation') + '</div>';
+    if (explanation.note) html += '<p class="tiny muted" style="margin:.35rem 0 .6rem">' + FS.escapeHtml(explanation.note) + '</p>';
+    html += '<div id="live-contributions"></div>';
+    html += '<div class="form-actions">';
+    html += '<a class="btn btn-secondary btn-sm" href="' + detailUrl(r.prediction_id) + '">Full detail</a>';
+    if (graph) html += '<a class="btn btn-ghost btn-sm" href="' + graphUrl(r.prediction_id) + '">Graph evidence</a>';
+    html += '</div>';
+    if (!isFraud) {
+      html += '<div class="note-box" style="margin-top:.7rem">A legitimate verdict means the probability is below the frozen threshold. It is not a guarantee that the transaction is safe.</div>';
+    }
+    resultBody.innerHTML = html;
+    FS.renderContributions(document.getElementById('live-contributions'), contributions);
+  }
+
+  var batchForm = document.getElementById('batch-form');
+  var batchSubmit = document.getElementById('batch-submit');
+  var batchStatus = document.getElementById('batch-status');
+  var batchLabel = document.getElementById('batch-status-label');
+  var batchCount = document.getElementById('batch-status-count');
+  var batchProgress = document.getElementById('batch-progress');
+  var batchLinks = document.getElementById('batch-links');
+  var batchError = document.getElementById('batch-error');
+  var poller = null;
+
+  batchForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var fileInput = document.getElementById('batch-file');
+    if (!fileInput.files.length) {
+      FS.toast('Choose a CSV file first.', 'warning');
+      return;
+    }
+    var body = new FormData();
+    body.append('experiment_id', '{{ selected.id }}');
+    body.append('file', fileInput.files[0]);
+    if (poller) poller.stop();
+    batchStatus.style.display = '';
+    batchLinks.style.display = 'none';
+    batchError.style.display = 'none';
+    batchLinks.innerHTML = '';
+    batchLabel.textContent = 'Uploading…';
+    batchProgress.style.width = '0%';
+    batchSubmit.disabled = true;
+    FS.postForm(batchUrl, body).then(function (payload) {
+      var job = payload.data || payload;
+      batchLabel.textContent = job.status || 'Queued';
+      batchCount.textContent = '0 / ' + (job.total || 0);
+      FS.toast('Batch job #' + job.batch_id + ' queued.', 'success');
+      poller = FS.poll({
+        url: batchUrl + '/' + job.batch_id,
+        interval: 2000,
+        onData: function (data) {
+          var done = data.processed || 0;
+          var failed = data.failed || 0;
+          var total = data.total || 0;
+          batchLabel.textContent = data.status || 'Running';
+          batchCount.textContent = done + ' scored · ' + failed + ' failed · ' + total + ' total';
+          batchProgress.style.width = total ? Math.min(100, Math.round((done + failed) / total * 100)) + '%' : '0%';
+          if (data.status === 'Completed' || data.status === 'Failed') {
+            batchSubmit.disabled = false;
+            if (data.status === 'Failed') {
+              batchError.textContent = data.error || 'Batch failed.';
+              batchError.style.display = '';
+            }
+            var downloadBase = batchUrl + '/' + job.batch_id + '/download';
+            batchLinks.innerHTML = '<a class="btn btn-secondary btn-sm" href="' + downloadBase + '?kind=results">Download results</a> ' +
+              '<a class="btn btn-ghost btn-sm" href="' + downloadBase + '?kind=errors">Download errors</a>';
+            batchLinks.style.display = '';
+          }
+        },
+        done: function (data) { return data.status === 'Completed' || data.status === 'Failed'; },
+        onError: function (error) {
+          batchLabel.textContent = 'Status check failed';
+          batchError.textContent = error.message || 'Could not read batch status.';
+          batchError.style.display = '';
+          batchSubmit.disabled = false;
+        }
+      });
+    }).catch(function (error) {
+      batchLabel.textContent = 'Upload failed';
+      batchError.textContent = error.message || 'Batch upload failed.';
+      batchError.style.display = '';
+      batchSubmit.disabled = false;
+    });
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, scenario_badge, verdict_badge, risk_badge, empty_state, table_empty %}
+{% block title %}View Graphs · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span><span>View Graphs</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Neighbourhood evidence</div>
+    <h1>View graphs</h1>
+    <p>Open the stored transaction–entity neighbourhood for any graph-backed prediction. Each explorer renders the actual nodes and edges saved at scoring time.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.results') }}">{{ icon('rows-3', 'i-sm') }} All results</a>
+    <a class="btn btn-primary" href="{{ url_for('user.predict') }}">{{ icon('scan-line', 'i-sm') }} New prediction</a>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  {{ icon('info', 'i-sm') }}
+  <div><strong>Graph neighbourhoods are associative evidence.</strong> They show transactions and entities connected in the stored dataset graph. A shared device or address is not proof of coordinated fraud.</div>
+</div>
+
+<div class="grid-2" style="align-items:start;margin-bottom:1rem">
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Stored neighbourhoods</div><h3 style="margin:0">Graph size by prediction</h3></div><span class="badge">{{ graph_predictions|length }}</span></div>
+    <div class="card-body">
+      {% if graph_predictions %}
+      <div class="chart-wrap"><canvas id="userGraphSizes" aria-label="Graph node counts by prediction"></canvas></div>
+      {% else %}
+      <p class="small muted" style="margin:0">No graph-backed predictions are stored under your account yet. Graph neighbourhoods are created by GraphSAGE and hybrid models.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Active model</div><h3 style="margin:0">Graph construction</h3></div>{% if active %}{{ scenario_badge(active.scenario) }}{% endif %}</div>
+    <div class="card-body">
+      {% if active %}
+      {% set g = active.graph_schema_json or {} %}
+      {% if g %}
+      <div class="stat-row"><span class="label">Transactions</span><span class="value">{{ g.get('transaction_nodes', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Entity nodes</span><span class="value">{{ g.get('entity_nodes', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Directed edges</span><span class="value">{{ g.get('edge_count', 0)|num }}</span></div>
+      <div class="stat-row"><span class="label">Node features</span><span class="value">{{ g.get('node_feature_dim', '—') }}</span></div>
+      <div class="eyebrow" style="margin-top:.8rem">Entity counts</div>
+      <div class="feature-chips" style="margin-top:.4rem">
+        {% for name, count in (g.get('entity_counts', {}) or {}).items() %}
+        <span class="feature-chip"><span class="mono">{{ name }}</span> <strong>{{ count|num }}</strong></span>
+        {% endfor %}
+      </div>
+      <p class="tiny muted" style="margin-top:.7rem">Edges connect transactions sharing an entity value, plus optional similarity edges from the training configuration. Counts are read from the active experiment's stored graph schema.</p>
+      {% else %}
+      <div class="empty-state" style="padding:1.2rem .5rem">
+        <div class="icon-box">{{ icon('network') }}</div>
+        <h4>This model does not use graph structure</h4>
+        <p>The active experiment is a tabular model. A GraphSAGE or hybrid model produces graph-backed predictions and neighbourhood explorers.</p>
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="empty-state" style="padding:1.2rem .5rem">
+        <div class="icon-box">{{ icon('layers') }}</div>
+        <h4>No active model</h4>
+        <p>Graph construction details appear here when an administrator activates a completed model.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Explorer</div><h3 style="margin:0">Your graph-backed predictions</h3></div></div>
+  {% if graph_predictions %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Prediction</th><th>Transaction</th><th>Model</th><th>Verdict</th><th>Risk</th><th class="num">Probability</th><th class="num">Nodes</th><th class="num">Edges</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for p in graph_predictions %}
+        {% set g = p.graph_json or {} %}
+        {% set s = g.get('statistics', {}) %}
+        <tr>
+          <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+          <td class="small mono">{{ p.transaction_id or '—' }}</td>
+          <td class="small">{{ p.model_name }}</td>
+          <td>{{ verdict_badge(p.predicted_label) }}</td>
+          <td>{{ risk_badge(p.risk_level) }}</td>
+          <td class="num">{{ p.probability|pct(2) }}</td>
+          <td class="num">{{ s.get('nodes', (g.get('nodes', [])|length)) }}</td>
+          <td class="num">{{ s.get('edges', (g.get('edges', [])|length)) }}</td>
+          <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('user.graph_explorer', prediction_id=p.id) }}">{{ icon('network', 'i-sm') }} Explore</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state" style="padding:2rem 1rem">
+    <div class="icon-box">{{ icon('network') }}</div>
+    <h4>Nothing to explore yet</h4>
+    <p>Score a transaction with a GraphSAGE or hybrid model. Its neighbourhood will be stored and linked here.</p>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('user.predict') }}">Score a transaction</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var rows = [
+    {% for p in graph_predictions %}{% set g = p.graph_json or {} %}{% set s = g.get('statistics', {}) %}{
+      label: {{ ('PRD-%06d'|format(p.id))|tojson }},
+      nodes: {{ s.get('nodes', (g.get('nodes', [])|length))|tojson }},
+      edges: {{ s.get('edges', (g.get('edges', [])|length))|tojson }}
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ];
+  if (!rows.length) return;
+  var colors = FS.chartColors();
+  FS.chart('userGraphSizes', {
+    type: 'bar',
+    data: { labels: rows.map(function (r) { return r.label; }), datasets: [
+      { label: 'Nodes', data: rows.map(function (r) { return r.nodes; }), backgroundColor: colors.c2, borderRadius: 4 },
+      { label: 'Edges', data: rows.map(function (r) { return r.edges; }), backgroundColor: colors.c4, borderRadius: 4 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid: { color: colors.grid }, title: { display: true, text: 'Count' } } } }
+  });
+});
+</script>
+{% endblock %}

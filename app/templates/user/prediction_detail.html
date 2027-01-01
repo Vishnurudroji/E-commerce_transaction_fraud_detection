@@ -1,0 +1,12 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Prediction PRD-{{ '%06d'|format(prediction.id) }} · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}
+<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span>
+<a href="{{ url_for('user.results') }}">View results</a><span class="sep">/</span>
+<span>PRD-{{ '%06d'|format(prediction.id) }}</span>
+{% endblock %}
+{% block content %}
+{% set graph_url = url_for('user.graph_explorer', prediction_id=prediction.id) %}
+{% include 'partials/prediction_detail_body.html' %}
+{% endblock %}

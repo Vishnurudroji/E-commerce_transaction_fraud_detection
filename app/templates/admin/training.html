@@ -1,0 +1,333 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state, table_empty %}
+{% block title %}Training Dataset · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Training Dataset</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Model training</div>
+    <h1>Training dataset</h1>
+    <p>Launch one of the three scenarios against a completed preprocessing run. Training happens in a background thread and writes only measured metrics.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.preprocessing') }}">{{ icon('sliders-horizontal', 'i-sm') }} Preprocessing</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.results') }}">{{ icon('chart-no-axes-combined', 'i-sm') }} View results</a>
+  </div>
+</div>
+
+<div class="grid-3" style="margin-bottom:1rem">
+  {% for key, label in scenarios.items() %}
+  <div class="card card-pad {{ 'card-tint' if key == 'hybrid' else '' }}">
+    <div class="eyebrow">{{ 'Scenario ' ~ loop.index }}</div>
+    <h3 style="font-size:1.05rem;margin:.25rem 0">{{ label }}</h3>
+    {% if key == 'tabular' %}
+    <p class="small muted">Random Forest, Gradient Boosting, or ANN on engineered transaction features. Fast baseline with SHAP or occlusion explanations.</p>
+    {% elif key == 'gnn' %}
+    <p class="small muted">GraphSAGE over the transaction–entity graph. Explanations are neighbourhood evidence rather than per-feature SHAP.</p>
+    {% else %}
+    <p class="small muted">Classifier fused with GraphSAGE embeddings, optionally including the GNN fraud probability. It combines graph structure with tabular signals.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="split-2-1" style="align-items:start">
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Experiment setup</div><h3 style="margin:0">Configure and start training</h3></div></div>
+    <div class="card-body">
+      {% if not preprocessings %}
+      <div class="alert alert-warning">{{ icon('alert-triangle', 'i-sm') }} <div>No completed preprocessing run is available. Complete preprocessing before training.</div></div>
+      {% endif %}
+      {% if not datasets %}
+      <div class="alert alert-warning">{{ icon('alert-triangle', 'i-sm') }} <div>No dataset is available. Upload data first.</div></div>
+      {% endif %}
+      <form method="post" action="{{ url_for('admin.training') }}" id="training-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="dataset_id">Dataset</label>
+            <select class="form-select" id="dataset_id" name="dataset_id" required {{ 'disabled' if not datasets }}>
+              {% for d in datasets %}
+              <option value="{{ d.id }}" {{ 'selected' if loop.first }}>#{{ d.id }} · {{ d.name }}{% if d.is_synthetic %} (synthetic){% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="preprocessing_id">Completed preprocessing run</label>
+            <select class="form-select" id="preprocessing_id" name="preprocessing_id" required {{ 'disabled' if not preprocessings }}>
+              {% for p in preprocessings %}
+              <option value="{{ p.id }}" {{ 'selected' if loop.first }}>PRE-{{ '%05d'|format(p.id) }} · dataset #{{ p.dataset_id }} · {{ p.train_rows|num }} train rows</option>
+              {% else %}
+              <option value="">No completed run</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group span-2">
+            <label class="form-label" for="name">Experiment name (optional)</label>
+            <input class="form-control" id="name" name="name" type="text" maxlength="180" placeholder="e.g. GraphSAGE baseline, seed 42">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <span class="form-label">Scenario</span>
+          <div class="radio-row">
+            {% for key, label in scenarios.items() %}
+            <label class="checkbox" style="border:1px solid var(--border);border-radius:9px;padding:.55rem .75rem;background:var(--surface)">
+              <input type="radio" name="scenario" value="{{ key }}" {{ 'checked' if loop.first }} data-scenario> {{ label }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div data-classifier-block>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="model">Classifier</label>
+              <select class="form-select" id="model" name="model">
+                {% for key, label in models.items() %}<option value="{{ key }}" {{ 'selected' if loop.first }}>{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="n_estimators">Trees / boosting rounds</label>
+              <input class="form-control" id="n_estimators" name="n_estimators" type="number" min="10" max="2000" placeholder="Model default">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="max_depth">Max depth</label>
+              <input class="form-control" id="max_depth" name="max_depth" type="number" min="1" max="100" placeholder="Model default">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="learning_rate">Learning rate</label>
+              <input class="form-control" id="learning_rate" name="learning_rate" type="number" min="0.001" max="1" step="0.001" placeholder="Model default">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="max_iter">Max iterations (ANN)</label>
+              <input class="form-control" id="max_iter" name="max_iter" type="number" min="10" max="3000" placeholder="Model default">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="hidden_layers">Hidden layers (ANN)</label>
+              <input class="form-control" id="hidden_layers" name="hidden_layers" type="text" placeholder="e.g. 64,32">
+            </div>
+          </div>
+        </div>
+
+        <div data-gnn-block>
+          <div class="hr"></div>
+          <div class="eyebrow">GraphSAGE settings</div>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label class="form-label" for="hidden_dim">Hidden dimension</label>
+              <input class="form-control" id="hidden_dim" name="hidden_dim" type="number" min="8" max="512" value="64">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="embedding_dim">Embedding dimension</label>
+              <input class="form-control" id="embedding_dim" name="embedding_dim" type="number" min="8" max="256" value="32">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="dropout">Dropout</label>
+              <input class="form-control" id="dropout" name="dropout" type="number" min="0" max="0.9" step="0.05" value="0.2">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="gnn_learning_rate">GNN learning rate</label>
+              <input class="form-control" id="gnn_learning_rate" name="gnn_learning_rate" type="number" min="0.0001" max="0.5" step="0.0005" value="0.005">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="epochs">Epochs</label>
+              <input class="form-control" id="epochs" name="epochs" type="number" min="1" max="1000" value="80">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="patience">Early-stopping patience</label>
+              <input class="form-control" id="patience" name="patience" type="number" min="1" max="100" value="12">
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="checkbox"><input type="checkbox" name="knn_edges" checked> Add k-NN transaction similarity edges</label>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="knn_neighbors">k neighbours</label>
+              <input class="form-control" id="knn_neighbors" name="knn_neighbors" type="number" min="2" max="60" value="10">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="neighbor_pca_dim">Neighbour PCA dimension</label>
+              <input class="form-control" id="neighbor_pca_dim" name="neighbor_pca_dim" type="number" min="2" max="64" value="16">
+            </div>
+            <div class="form-group" data-fusion-block>
+              <label class="checkbox"><input type="checkbox" name="include_gnn_probability"> Include GNN probability in fusion</label>
+              <div class="form-hint">Applies to the hybrid scenario only.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hr"></div>
+        <div class="eyebrow">Validation-only threshold selection</div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label" for="threshold_start">Start</label>
+            <input class="form-control" id="threshold_start" name="threshold_start" type="number" min="0" max="1" step="0.01" value="0.05">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="threshold_stop">Stop</label>
+            <input class="form-control" id="threshold_stop" name="threshold_stop" type="number" min="0.01" max="1" step="0.01" value="0.59">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="threshold_step">Step</label>
+            <input class="form-control" id="threshold_step" name="threshold_step" type="number" min="0.001" max="0.2" step="0.001" value="0.01">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="minimum_precision">Minimum precision</label>
+            <input class="form-control" id="minimum_precision" name="minimum_precision" type="number" min="0" max="1" step="0.01" value="0.20">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="threshold_objective">Objective</label>
+            <select class="form-select" id="threshold_objective" name="threshold_objective">
+              <option value="f1" selected>F1</option>
+              <option value="recall">Recall</option>
+              <option value="precision">Precision</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="random_seed">Random seed</label>
+            <input class="form-control" id="random_seed" name="random_seed" type="number" value="42">
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" {{ 'disabled' if not preprocessings }}>{{ icon('play', 'i-sm') }} Queue training</button>
+          <span class="small muted">The threshold is selected on validation predictions only, then frozen for the test split.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Selected experiment</div><h3 style="margin:0">{{ 'EXP-' ~ '%05d'|format(selected.id) if selected else 'None' }}</h3></div>{% if selected %}{{ status_badge(selected.status) }}{% endif %}</div>
+    <div class="card-body">
+      {% if selected %}
+      <div class="stat-row"><span class="label">Name</span><span class="value small" style="text-align:right">{{ selected.name }}</span></div>
+      <div class="stat-row"><span class="label">Scenario</span><span class="value">{{ scenario_badge(selected.scenario) }}</span></div>
+      <div class="stat-row"><span class="label">Model</span><span class="value">{{ selected.model_name }}</span></div>
+      <div class="stat-row"><span class="label">Dataset</span><span class="value small">{{ selected.dataset.name if selected.dataset else '—' }}</span></div>
+      <div class="stat-row"><span class="label">Created</span><span class="value small">{{ selected.created_at|dt }}</span></div>
+      <div class="stat-row"><span class="label">Started</span><span class="value small">{{ selected.started_at|dt if selected.started_at else '—' }}</span></div>
+      <div class="stat-row"><span class="label">Completed</span><span class="value small">{{ selected.completed_at|dt if selected.completed_at else '—' }}</span></div>
+      {% if selected.status == 'Completed' %}
+      {% set m = selected.metrics_json or {} %}
+      <div class="hr"></div>
+      <div class="stat-row"><span class="label">Accuracy</span><span class="value">{{ m.get('accuracy')|pct }}</span></div>
+      <div class="stat-row"><span class="label">Precision</span><span class="value">{{ m.get('precision')|pct }}</span></div>
+      <div class="stat-row"><span class="label">Recall</span><span class="value">{{ m.get('recall')|pct }}</span></div>
+      <div class="stat-row"><span class="label">F1</span><span class="value">{{ m.get('f1')|pct }}</span></div>
+      <div class="stat-row"><span class="label">ROC-AUC</span><span class="value">{{ m.get('roc_auc')|pct }}</span></div>
+      <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ selected.threshold|dec(4) }}</span></div>
+      <div class="form-actions">
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.results', experiment_id=selected.id) }}">{{ icon('chart-no-axes-combined', 'i-sm') }} Results</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.download_report', experiment_id=selected.id) }}">{{ icon('download', 'i-sm') }} CSV</a>
+      </div>
+      {% elif selected.status == 'Failed' %}
+      <div class="alert alert-error" style="margin-top:.7rem"><div><strong>Training failed.</strong> {{ selected.error }}</div></div>
+      {% elif selected.status in ['Queued', 'Running'] %}
+      <div class="alert alert-info" style="margin-top:.7rem">{{ icon('loader', 'i-sm') }} <div>Training is running. Logs stream below and the page reloads when the run ends.</div></div>
+      {% endif %}
+      {% else %}
+      <p class="small muted">No experiment selected. Queue one to inspect its status and metrics.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if selected %}
+<div class="card" style="margin-top:1rem">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Training log</div><h3 style="margin:0">Stored output</h3></div></div>
+  <div class="card-body">
+    <pre class="log-panel" id="training-log">{{ selected.log_text or 'No log lines have been stored yet.' }}</pre>
+    {% if selected.error %}<div class="alert alert-error" style="margin-top:.8rem;margin-bottom:0">{{ selected.error }}</div>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card table-card" style="margin-top:1rem">
+  <div class="table-toolbar">
+    <div><div class="eyebrow" style="margin:0">History</div><strong>All experiments</strong></div>
+    <div class="spacer"></div>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.models') }}">Model registry {{ icon('arrow-right', 'i-sm') }}</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>ID</th><th>Name</th><th>Scenario</th><th>Model</th><th>Status</th><th class="num">Accuracy</th><th class="num">F1</th><th class="num">Threshold</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for exp in experiments %}
+        {% set m = exp.metrics_json or {} %}
+        <tr>
+          <td class="mono small">EXP-{{ '%05d'|format(exp.id) }}</td>
+          <td class="small">{{ exp.name }}{% if exp.is_active %} <span class="badge badge-primary">Active</span>{% endif %}</td>
+          <td>{{ scenario_badge(exp.scenario) }}</td>
+          <td class="small">{{ exp.model_name }}</td>
+          <td>{{ status_badge(exp.status) }}</td>
+          <td class="num">{{ m.get('accuracy')|pct }}</td>
+          <td class="num">{{ m.get('f1')|pct }}</td>
+          <td class="num">{{ exp.threshold|dec(4) if exp.threshold is not none else '—' }}</td>
+          <td class="small muted">{{ exp.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.training', experiment_id=exp.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+        </tr>
+        {% else %}
+        {{ table_empty(10, 'No experiments yet', 'Configure a run above. Experiments appear here as soon as they are queued.', 'brain-circuit') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var form = document.getElementById('training-form');
+  if (!form) return;
+
+  function currentScenario() {
+    var checked = form.querySelector('input[name="scenario"]:checked');
+    return checked ? checked.value : 'tabular';
+  }
+  function syncScenario() {
+    var scenario = currentScenario();
+    var classifierBlock = form.querySelector('[data-classifier-block]');
+    var gnnBlock = form.querySelector('[data-gnn-block]');
+    var fusionBlock = form.querySelector('[data-fusion-block]');
+    var modelSelect = form.querySelector('#model');
+    if (classifierBlock) classifierBlock.style.display = scenario === 'gnn' ? 'none' : '';
+    if (gnnBlock) gnnBlock.style.display = scenario === 'tabular' ? 'none' : '';
+    if (fusionBlock) fusionBlock.style.display = scenario === 'hybrid' ? '' : 'none';
+    if (modelSelect) {
+      if (scenario === 'gnn') {
+        modelSelect.value = 'graphsage';
+      } else if (modelSelect.value === 'graphsage') {
+        modelSelect.value = 'random_forest';
+      }
+      modelSelect.disabled = scenario === 'gnn';
+    }
+  }
+  form.querySelectorAll('input[name="scenario"]').forEach(function (radio) {
+    radio.addEventListener('change', syncScenario);
+  });
+  syncScenario();
+});
+</script>
+{% if selected and selected.status in ['Queued', 'Running'] %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS) return;
+  var log = document.getElementById('training-log');
+  FS.poll({
+    url: {{ url_for('api.experiment_status', experiment_id=selected.id)|tojson }},
+    interval: 2500,
+    onData: function (data) {
+      if (log && data.logs) log.textContent = data.logs;
+      if (data.status && data.status !== 'Queued' && data.status !== 'Running') window.location.reload();
+    },
+    onError: function (error) {
+      if (window.FS) FS.toast('Status polling failed: ' + error.message, 'warning');
+    }
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

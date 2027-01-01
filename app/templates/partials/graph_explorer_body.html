@@ -1,0 +1,341 @@
+{# Shared graph explorer body. Expects: prediction #}
+{% from 'macros/ui.html' import icon, verdict_badge, risk_badge %}
+{% set graph = prediction.graph_json or {} %}
+{% if graph and graph.nodes %}
+<div class="alert alert-info">
+  {{ icon('info', 'i-sm') }}
+  <div>
+    <strong>Real stored graph neighbourhood.</strong> These nodes and edges come from the dataset graph used at prediction time.
+    The explorer shows a bounded k-hop neighbourhood, so it is evidence of association — not proof of fraud.
+  </div>
+</div>
+
+<div class="graph-layout">
+  <div class="card graph-canvas-card">
+    <div id="graph-canvas" role="application" aria-label="Interactive transaction graph"></div>
+    <div class="graph-toolbar">
+      <input class="form-control" type="search" id="graph-search" placeholder="Find a node…" aria-label="Find a graph node">
+      <button class="btn btn-secondary btn-sm" type="button" id="graph-fit">{{ icon('target', 'i-sm') }} Fit</button>
+      <button class="btn btn-secondary btn-sm" type="button" id="graph-zoom-in" aria-label="Zoom in">{{ icon('plus', 'i-sm') }}</button>
+      <button class="btn btn-secondary btn-sm" type="button" id="graph-zoom-out" aria-label="Zoom out">−</button>
+      <button class="btn btn-secondary btn-sm active" type="button" id="graph-physics">{{ icon('activity', 'i-sm') }} Physics</button>
+      <button class="btn btn-secondary btn-sm active" type="button" id="graph-labels">Labels</button>
+      <button class="btn btn-secondary btn-sm" type="button" id="graph-entity-only">Entities only</button>
+    </div>
+    <div class="graph-legend" id="graph-legend" aria-label="Node colour legend"></div>
+  </div>
+
+  <div class="card graph-side">
+    <div class="card-head" style="padding-bottom:.4rem">
+      <div><div class="eyebrow" style="margin-bottom:.2rem">Selection</div><h3 style="margin:0">Node inspector</h3></div>
+    </div>
+    <div class="card-body">
+      <dl class="node-detail" id="node-detail">
+        <dt>No node selected</dt>
+        <dd>Select a node in the canvas to inspect its stored metadata. The prediction transaction is outlined in red.</dd>
+      </dl>
+      <div class="hr"></div>
+      <div class="section-kicker">Neighbourhood</div>
+      <div class="stat-row"><span class="label">Nodes</span><span class="value">{{ graph.statistics.nodes if graph.statistics else (graph.nodes|length) }}</span></div>
+      <div class="stat-row"><span class="label">Edges</span><span class="value">{{ graph.statistics.edges if graph.statistics else (graph.edges|length) }}</span></div>
+      {% if graph.statistics %}
+      <div class="stat-row"><span class="label">Transactions</span><span class="value">{{ graph.statistics.transaction_nodes }}</span></div>
+      <div class="stat-row"><span class="label">Entities</span><span class="value">{{ graph.statistics.entity_nodes }}</span></div>
+      <div class="stat-row"><span class="label">Hops</span><span class="value">{{ graph.statistics.hops }}</span></div>
+      {% endif %}
+      <div class="hr"></div>
+      <div class="section-kicker">Prediction</div>
+      <div class="stat-row"><span class="label">Verdict</span><span class="value">{{ prediction.predicted_label }}</span></div>
+      <div class="stat-row"><span class="label">Risk</span><span class="value">{{ prediction.risk_level }}</span></div>
+      <div class="stat-row"><span class="label">Probability</span><span class="value">{{ prediction.probability|pct(2) }}</span></div>
+      <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ prediction.threshold|pct(2) }}</span></div>
+      <div class="hr"></div>
+      <a class="btn btn-secondary btn-sm btn-block" href="{{ url_for('admin.prediction_detail', prediction_id=prediction.id) if current_user.is_admin else url_for('user.prediction_detail', prediction_id=prediction.id) }}">{{ icon('file-text', 'i-sm') }} Full prediction detail</a>
+      <p class="tiny muted" style="margin-top:.8rem">
+        The reference graph is a sample of up to 2,500 stored rows plus this transaction. Absence of an edge does not prove absence of a relationship.
+      </p>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card">
+  <div class="empty-state">
+    <div class="icon-box">{{ icon('network') }}</div>
+    <h4>No graph was stored for this prediction</h4>
+    <p>
+      Graph neighbourhoods are created for GraphSAGE and hybrid predictions. Tabular-only experiments do not build a
+      transaction graph, so there is nothing to visualise here. The rest of the prediction remains available.
+    </p>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.prediction_detail', prediction_id=prediction.id) if current_user.is_admin else url_for('user.prediction_detail', prediction_id=prediction.id) }}">Back to prediction detail</a>
+  </div>
+</div>
+{% endif %}
+
+{% if graph and graph.nodes %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.vis || !window.vis.Network) return;
+  var payload = {{ graph|tojson }};
+  var canvas = document.getElementById('graph-canvas');
+  var detail = document.getElementById('node-detail');
+  var legendBox = document.getElementById('graph-legend');
+  if (!canvas) return;
+
+  var colors = {};
+  (payload.legend || []).forEach(function (entry) { colors[entry.type] = entry.color; });
+  var typeLabels = {
+    transaction: 'Transaction',
+    device: 'Device',
+    payment_method: 'Payment method',
+    product_category: 'Product category',
+    ip: 'IP address',
+    shipping_address: 'Shipping address',
+    billing_address: 'Billing address',
+    customer_age_bin: 'Customer age band',
+    account_age_bin: 'Account age band',
+    quantity_bin: 'Quantity band'
+  };
+
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  function isDarkHex(hex) {
+    if (!hex || hex.charAt(0) !== '#' || (hex.length !== 7 && hex.length !== 4)) return false;
+    var h = hex.length === 4 ? ('#' + hex[1]+hex[1] + hex[2]+hex[2] + hex[3]+hex[3]) : hex;
+    var r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 145;
+  }
+
+  var textCol = cssVar('--text', '#142A39');
+  var surfaceCol = cssVar('--surface', '#ffffff');
+  var primaryCol = cssVar('--primary', '#0F2A43');
+  var midCol = cssVar('--mid', '#6FA3BF');
+  var dangerCol = '#A3283C';
+  var safeCol = '#1E7E5A';
+
+  var nodeIds = {};
+  var rawNodes = payload.nodes || [];
+  var rawEdges = payload.edges || [];
+  var showEdgeLabels = true;
+  var entityOnly = false;
+
+  function buildNodeItem(node, dimmed) {
+    var isTarget = node.id === payload.target_node;
+    var isTx = node.type === 'transaction';
+    var base = colors[node.type] || '#6FA3BF';
+    var short = node.label || ('Node ' + node.id);
+    if (!isTx && short.length > 26) short = short.slice(0, 26) + '…';
+    if (isTx && !isTarget) short = short.replace(/^TXN-?/i, '');
+    var borderCol = isTarget ? dangerCol : (isTx ? (node.fraud_label === 1 ? dangerCol : safeCol) : base);
+    var boxTextCol = isDarkHex(base) ? '#F5F8FA' : '#0F2A43';
+    return {
+      id: node.id,
+      label: short,
+      title: node.label + (isTx ? ' · ' + (node.label_value || '') : ''),
+      shape: isTx ? 'dot' : 'box',
+      shapeProperties: isTx ? undefined : { borderRadius: 6 },
+      margin: isTx ? undefined : { top: 6, right: 9, bottom: 6, left: 9 },
+      size: isTarget ? 24 : (isTx ? 11 : 14),
+      borderWidth: isTarget ? 4 : (isTx ? 2 : 1.5),
+      opacity: dimmed ? 0.25 : 1,
+      color: {
+        background: base,
+        border: borderCol,
+        highlight: { background: base, border: primaryCol },
+        hover: { background: base, border: primaryCol }
+      },
+      font: isTx
+        ? { size: isTarget ? 14 : 11, color: textCol, face: 'Inter, sans-serif', strokeWidth: 3, strokeColor: surfaceCol, bold: isTarget ? { color: textCol } : false }
+        : { size: 11, color: boxTextCol, face: 'Inter, sans-serif' },
+      shadow: isTarget ? { enabled: true, color: 'rgba(163,40,60,.35)', size: 14 } : false,
+      _type: node.type
+    };
+  }
+
+  function buildEdgeItem(edge, index, highlightSet) {
+    var isSim = edge.edge_type === 'similarity' || edge.title === 'similar transaction';
+    var touchesTarget = edge.from === payload.target_node || edge.to === payload.target_node;
+    var inHighlight = !highlightSet || (highlightSet.has(edge.from) && highlightSet.has(edge.to));
+    var edgeColor = isSim
+      ? 'rgba(111,163,191,0.42)'
+      : (touchesTarget ? 'rgba(29,91,126,0.85)' : 'rgba(111,163,191,0.65)');
+    if (highlightSet && !inHighlight) {
+      edgeColor = 'rgba(111,163,191,0.12)';
+    }
+    var edgeLabel = '';
+    if (showEdgeLabels && !isSim && (touchesTarget || (highlightSet && inHighlight))) {
+      edgeLabel = edge.label || (edge.title || '').replace(/^shared\s+/i, '');
+    }
+    return {
+      id: index,
+      from: edge.from,
+      to: edge.to,
+      label: edgeLabel,
+      title: edge.title || '',
+      arrows: isSim ? { to: { enabled: false } } : { to: { enabled: true, scaleFactor: 0.55 } },
+      dashes: isSim ? [5, 5] : false,
+      color: { color: edgeColor, highlight: primaryCol, hover: primaryCol },
+      font: { size: 10, color: textCol, strokeWidth: 3, strokeColor: surfaceCol, align: 'middle' },
+      width: touchesTarget && !isSim ? 2.2 : 1.2,
+      hidden: entityOnly && isSim,
+      smooth: { type: 'continuous', roundness: 0.22 }
+    };
+  }
+
+  rawNodes.forEach(function (node) { nodeIds[node.id] = node; });
+  var nodes = new vis.DataSet(rawNodes.map(function (n) { return buildNodeItem(n, false); }));
+  var edges = new vis.DataSet(rawEdges.map(function (e, i) { return buildEdgeItem(e, i, null); }));
+
+  var network = new vis.Network(canvas, { nodes: nodes, edges: edges }, {
+    physics: {
+      stabilization: { enabled: true, iterations: 180, updateInterval: 30 },
+      barnesHut: { gravitationalConstant: -10500, springLength: 145, springConstant: 0.035, damping: 0.18 }
+    },
+    interaction: { hover: true, tooltipDelay: 120, navigationButtons: false, keyboard: false },
+    layout: { improvedLayout: true }
+  });
+
+  network.once('stabilizationIterationsDone', function () {
+    network.fit({ animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
+  });
+
+  (payload.legend || []).forEach(function (entry) {
+    if (!colors[entry.type]) return;
+    var item = document.createElement('span');
+    item.innerHTML = '<span class="legend-sq" style="background:' + entry.color + '"></span>' + (typeLabels[entry.type] || entry.type);
+    legendBox.appendChild(item);
+  });
+
+  function refreshGraph(highlightNodeId) {
+    var highlightSet = null;
+    if (highlightNodeId !== null && highlightNodeId !== undefined) {
+      highlightSet = new Set([highlightNodeId]);
+      rawEdges.forEach(function (e) {
+        if (entityOnly && (e.edge_type === 'similarity' || e.title === 'similar transaction')) return;
+        if (e.from === highlightNodeId) highlightSet.add(e.to);
+        if (e.to === highlightNodeId) highlightSet.add(e.from);
+      });
+    }
+    nodes.update(rawNodes.map(function (n) {
+      return buildNodeItem(n, highlightSet ? !highlightSet.has(n.id) : false);
+    }));
+    edges.update(rawEdges.map(function (e, i) {
+      return buildEdgeItem(e, i, highlightSet);
+    }));
+  }
+
+  function showNodeDetail(nodeId) {
+    var node = nodeIds[nodeId];
+    if (!node) return;
+    var connected = [];
+    rawEdges.forEach(function (e) {
+      if (entityOnly && (e.edge_type === 'similarity' || e.title === 'similar transaction')) return;
+      var otherId = e.from === nodeId ? e.to : (e.to === nodeId ? e.from : null);
+      if (otherId !== null && nodeIds[otherId]) {
+        connected.push({ node: nodeIds[otherId], rel: e.title || e.label || 'connected' });
+      }
+    });
+    var rows = [
+      ['Label', node.label],
+      ['Type', typeLabels[node.type] || node.type],
+      ['Entity type', node.entity_type || node.type],
+      ['Subgraph links', connected.length],
+      ['Full graph degree', node.degree === undefined ? '—' : node.degree]
+    ];
+    if (node.type === 'transaction') {
+      rows.push(['Stored split', node.split || '—']);
+      rows.push(['Stored label', node.label_value || '—']);
+      rows.push(['Original row', node.original_index === undefined ? '—' : node.original_index]);
+    } else if (node.entity_value !== undefined) {
+      rows.push(['Entity value', node.entity_value]);
+    }
+    if (node.id === payload.target_node) rows.push(['Role', 'Prediction transaction']);
+    var html = rows.map(function (row) {
+      return '<dt>' + window.FS.escapeHtml(row[0]) + '</dt><dd>' + window.FS.escapeHtml(row[1] === null || row[1] === undefined ? '—' : String(row[1])) + '</dd>';
+    }).join('');
+    if (connected.length) {
+      html += '<dt>Connected nodes (' + connected.length + ')</dt><dd><div style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">' +
+        connected.slice(0, 18).map(function (c) {
+          return '<button type="button" class="btn btn-ghost btn-sm" data-jump-node="' + c.node.id + '" style="padding:.15rem .45rem;font-size:.72rem" title="' + window.FS.escapeHtml(c.rel) + '">' + window.FS.escapeHtml(c.node.label) + '</button>';
+        }).join('') + '</div></dd>';
+    }
+    detail.innerHTML = html;
+  }
+
+  detail.addEventListener('click', function (event) {
+    var btn = event.target.closest('[data-jump-node]');
+    if (!btn) return;
+    var targetId = Number(btn.getAttribute('data-jump-node'));
+    network.selectNodes([targetId]);
+    network.focus(targetId, { scale: 1.25, animation: { duration: 400 } });
+    refreshGraph(targetId);
+    showNodeDetail(targetId);
+  });
+
+  network.on('click', function (params) {
+    if (!params.nodes || !params.nodes.length) {
+      refreshGraph(null);
+      return;
+    }
+    var selectedId = params.nodes[0];
+    refreshGraph(selectedId);
+    showNodeDetail(selectedId);
+  });
+
+  document.getElementById('graph-fit').addEventListener('click', function () {
+    network.fit({ animation: { duration: 420, easingFunction: 'easeInOutQuad' } });
+  });
+  document.getElementById('graph-zoom-in').addEventListener('click', function () {
+    network.moveTo({ scale: network.getScale() * 1.25, animation: { duration: 220 } });
+  });
+  document.getElementById('graph-zoom-out').addEventListener('click', function () {
+    network.moveTo({ scale: network.getScale() / 1.25, animation: { duration: 220 } });
+  });
+  document.getElementById('graph-physics').addEventListener('click', function (event) {
+    var enabled = !network.physics.options.enabled;
+    network.setOptions({ physics: { enabled: enabled } });
+    event.currentTarget.classList.toggle('active', enabled);
+  });
+  document.getElementById('graph-labels').addEventListener('click', function (event) {
+    showEdgeLabels = !showEdgeLabels;
+    event.currentTarget.classList.toggle('active', showEdgeLabels);
+    var sel = network.getSelectedNodes();
+    refreshGraph(sel.length ? sel[0] : null);
+  });
+  document.getElementById('graph-entity-only').addEventListener('click', function (event) {
+    entityOnly = !entityOnly;
+    event.currentTarget.classList.toggle('active', entityOnly);
+    var sel = network.getSelectedNodes();
+    refreshGraph(sel.length ? sel[0] : null);
+  });
+  document.getElementById('graph-search').addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    var term = this.value.trim().toLowerCase();
+    if (!term) return;
+    var match = rawNodes.find(function (node) {
+      return String(node.label || '').toLowerCase().indexOf(term) !== -1;
+    });
+    if (match) {
+      network.selectNodes([match.id]);
+      network.focus(match.id, { scale: 1.35, animation: { duration: 500 } });
+      refreshGraph(match.id);
+      showNodeDetail(match.id);
+    } else if (window.FS) {
+      window.FS.toast('No node label matched "' + term + '".', 'warning');
+    }
+  });
+
+  window.addEventListener('fraudshield:theme', function () {
+    textCol = cssVar('--text', '#142A39');
+    surfaceCol = cssVar('--surface', '#ffffff');
+    primaryCol = cssVar('--primary', '#0F2A43');
+    var sel = network.getSelectedNodes();
+    refreshGraph(sel.length ? sel[0] : null);
+    network.redraw();
+  });
+});
+</script>
+{% endif %}

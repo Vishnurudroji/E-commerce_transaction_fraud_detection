@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-theme="ocean">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}{{ app_name }} · Workspace{% endblock %}</title>
+  <script>
+    (function () {
+      try { var saved = localStorage.getItem('fraudshield-theme'); if (saved) document.documentElement.setAttribute('data-theme', saved); } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fraudshield.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% include 'partials/icons.html' %}
+  {% from 'macros/ui.html' import icon %}
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="app-shell">
+    <div class="sidebar-scrim" data-sidebar-scrim></div>
+    <aside class="sidebar" data-sidebar aria-label="Workspace navigation">
+      <div class="sidebar-inner">
+        <a class="brand" href="{{ url_for('main.index') }}">
+          <span class="brand-mark">F</span>
+          <span>
+            <span class="brand-name">{{ app_name }}</span>
+            <span class="brand-sub"> <br>        Financial Security</span>
+          </span>
+        </a>
+
+        <div class="sidebar-context">
+          <div class="label">{{ 'Administrator workspace' if current_user.is_admin else 'Analyst workspace' }}</div>
+          <div class="value">{{ 'Research & operations' if current_user.is_admin else 'Prediction & evidence' }}</div>
+        </div>
+
+        <div class="nav-section">{{ 'Administration' if current_user.is_admin else 'Analysis' }}</div>
+        <ul class="nav-list">
+          {% set items = admin_nav if current_user.is_admin else user_nav %}
+          {% for endpoint, label, icon_name in items %}
+          <li class="nav-item">
+            <a class="nav-link {{ 'active' if request.endpoint == endpoint else '' }}" href="{{ url_for(endpoint) }}">
+              {{ icon(icon_name) }}<span>{{ label }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+
+        <div class="sidebar-footer">
+          {% if current_user.is_admin %}
+          <a class="nav-link" href="{{ url_for('admin.models') }}">
+            {{ icon('layers') }}<span>Model registry</span>
+          </a>
+          <a class="nav-link" href="{{ url_for('admin.audit') }}">
+            {{ icon('activity') }}<span>Audit trail</span>
+          </a>
+          {% endif %}
+          <div class="sidebar-user">
+            <span class="avatar">{{ current_user.initials }}</span>
+            <span style="min-width:0">
+              <span class="name" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ current_user.full_name }}</span>
+              <span class="role">{{ 'Administrator' if current_user.is_admin else 'Analyst' }}</span>
+            </span>
+          </div>
+          <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="sidebar-logout" type="submit">{{ icon('log-out') }}<span>Logout</span></button>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" type="button" data-sidebar-toggle aria-label="Open navigation">{{ icon('menu') }}</button>
+          <nav class="breadcrumbs" aria-label="Breadcrumb">
+            {% block breadcrumbs %}<a href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">Workspace</a>{% endblock %}
+          </nav>
+        </div>
+        <div class="topbar-right">
+          <form class="topbar-search" method="get" action="{{ url_for('admin.history') if current_user.is_admin else url_for('user.results') }}" role="search">
+            <label class="visually-hidden" for="global-search">Search transactions</label>
+            {{ icon('search') }}
+            <input id="global-search" type="search" name="search" placeholder="Search transactions…" value="{{ request.args.get('search', '') }}">
+          </form>
+
+          {% include 'partials/theme_menu.html' %}
+
+          <div class="dropdown" data-dropdown>
+            <button class="icon-btn" type="button" data-dropdown-toggle aria-label="System activity" aria-haspopup="true" aria-expanded="false">
+              {{ icon('bell') }}
+              {% if nav_counts.predictions %}<span class="notif-dot" aria-hidden="true"></span>{% endif %}
+            </button>
+            <div class="dropdown-menu" style="min-width:280px">
+              <div style="padding:.55rem .65rem .3rem">
+                <div class="eyebrow" style="margin:0">Live system counts</div>
+                <div class="tiny muted">Read directly from the database</div>
+              </div>
+              <div class="dropdown-sep"></div>
+              <a class="dropdown-item" href="{{ url_for('admin.datasets') if current_user.is_admin else url_for('user.home') }}">
+                {{ icon('database', 'i-sm') }} Datasets <span style="margin-left:auto" class="badge">{{ nav_counts.datasets }}</span>
+              </a>
+              <a class="dropdown-item" href="{{ url_for('admin.results') if current_user.is_admin else url_for('user.performance') }}">
+                {{ icon('brain-circuit', 'i-sm') }} Completed models <span style="margin-left:auto" class="badge">{{ nav_counts.experiments }}</span>
+              </a>
+              <a class="dropdown-item" href="{{ url_for('admin.user_predictions') if current_user.is_admin else url_for('user.results') }}">
+                {{ icon('scan-line', 'i-sm') }} Predictions <span style="margin-left:auto" class="badge">{{ nav_counts.predictions }}</span>
+              </a>
+              <div class="dropdown-sep"></div>
+              <div style="padding:.4rem .65rem .5rem" class="tiny muted">
+                No fabricated notifications are shown. Counts update when records are created.
+              </div>
+            </div>
+          </div>
+
+          <div class="dropdown" data-dropdown>
+            <button class="profile-btn" type="button" data-dropdown-toggle aria-haspopup="true" aria-expanded="false">
+              <span class="avatar">{{ current_user.initials }}</span>
+              <span class="name">{{ current_user.full_name.split()[0] }}</span>
+              {{ icon('chevron-down', 'i-sm') }}
+            </button>
+            <div class="dropdown-menu">
+              <div style="padding:.55rem .65rem .4rem">
+                <div style="font-weight:600;font-size:.82rem">{{ current_user.full_name }}</div>
+                <div class="tiny muted">{{ current_user.email }}</div>
+                <div style="margin-top:.35rem"><span class="badge badge-primary">{{ 'Administrator' if current_user.is_admin else 'Analyst' }}</span></div>
+              </div>
+              <div class="dropdown-sep"></div>
+              <a class="dropdown-item" href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">{{ icon('layout-dashboard', 'i-sm') }} Workspace home</a>
+              <a class="dropdown-item" href="{{ url_for('main.docs') }}">{{ icon('book-open', 'i-sm') }} Documentation</a>
+              <a class="dropdown-item" href="{{ url_for('main.methodology') }}">{{ icon('git-branch', 'i-sm') }} Methodology</a>
+              <div class="dropdown-sep"></div>
+              <form method="post" action="{{ url_for('auth.logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="dropdown-item" type="submit">{{ icon('log-out', 'i-sm') }} Logout</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" class="page">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="alert alert-{{ 'error' if category == 'error' else category }}" role="status">
+                {{ message }}
+              </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <div class="toast-stack" data-toast-stack aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='vendor/vis-network.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

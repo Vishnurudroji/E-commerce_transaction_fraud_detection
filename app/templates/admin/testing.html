@@ -1,0 +1,260 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state, table_empty %}
+{% block title %}Testing Dataset · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Testing Dataset</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Held-out evaluation</div>
+    <h1>Testing dataset</h1>
+    <p>Re-score a stored split with a completed model and its frozen threshold. The test labels are used only for this evaluation, never for threshold selection.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.results') }}">{{ icon('chart-no-axes-combined', 'i-sm') }} Training results</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.graphs') }}">{{ icon('chart-spline', 'i-sm') }} Graphs</a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Evaluation setup</div><h3 style="margin:0">Score a held-out split</h3></div></div>
+  <div class="card-body">
+    {% if not experiments %}
+    <div class="alert alert-warning">{{ icon('alert-triangle', 'i-sm') }} <div>No completed experiment is available. Train a scenario first.</div></div>
+    {% endif %}
+    <form method="post" action="{{ url_for('admin.testing') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-3">
+        <div class="form-group">
+          <label class="form-label" for="experiment_id">Completed model</label>
+          <select class="form-select" id="experiment_id" name="experiment_id" required {{ 'disabled' if not experiments }}>
+            {% for exp in experiments %}
+            <option value="{{ exp.id }}" {{ 'selected' if loop.first }}>EXP-{{ '%05d'|format(exp.id) }} · {{ exp.model_name }} · {{ exp.scenario }}</option>
+            {% else %}
+            <option value="">No completed model</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dataset_id">Dataset</label>
+          <select class="form-select" id="dataset_id" name="dataset_id" required {{ 'disabled' if not datasets }}>
+            {% for d in datasets %}
+            <option value="{{ d.id }}" {{ 'selected' if loop.first }}>#{{ d.id }} · {{ d.name }}{% if d.is_synthetic %} (synthetic){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="split">Split</label>
+          <select class="form-select" id="split" name="split">
+            <option value="test" selected>Test (held out)</option>
+            <option value="validation">Validation</option>
+            <option value="train">Train (diagnostic only)</option>
+          </select>
+          <div class="form-hint">Evaluating on train rows is a diagnostic, not a generalisation estimate.</div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" {{ 'disabled' if not experiments or not datasets }}>{{ icon('play', 'i-sm') }} Run evaluation</button>
+        <span class="small muted">The frozen threshold from training is reused. No new threshold is fitted here.</span>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card table-card">
+  <div class="table-toolbar">
+    <div><div class="eyebrow" style="margin:0">History</div><strong>Evaluation runs</strong></div>
+    <div class="spacer"></div>
+    <span class="badge">{{ runs|length }} run{{ '' if runs|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>ID</th><th>Experiment</th><th>Dataset</th><th>Split</th><th>Status</th><th class="num">Samples</th><th class="num">Accuracy</th><th class="num">F1</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+        {% set m = run.metrics_json or {} %}
+        <tr>
+          <td class="mono small">EVAL-{{ '%05d'|format(run.id) }}</td>
+          <td class="mono small">EXP-{{ '%05d'|format(run.experiment_id) }}</td>
+          <td class="small">{{ run.dataset.name if run.dataset else '—' }}</td>
+          <td><span class="badge">{{ run.split }}</span></td>
+          <td>{{ status_badge(run.status) }}</td>
+          <td class="num">{{ run.sample_count|num }}</td>
+          <td class="num">{{ m.get('accuracy')|pct }}</td>
+          <td class="num">{{ m.get('f1')|pct }}</td>
+          <td class="small muted">{{ run.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.testing', evaluation_id=run.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+        </tr>
+        {% else %}
+        {{ table_empty(10, 'No evaluation runs yet', 'Choose a completed model and a split, then run an evaluation.', 'flask-conical') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if selected %}
+{% set m = selected.metrics_json or {} %}
+{% set cm = selected.confusion_matrix_json or {} %}
+{% set report = selected.classification_report_json or {} %}
+<div class="page-header" style="margin-top:1.5rem">
+  <div><div class="eyebrow">Selected evaluation</div><h2 class="mono" style="font-size:1.4rem">EVAL-{{ '%05d'|format(selected.id) }}</h2></div>
+  <div>{{ status_badge(selected.status) }}</div>
+</div>
+
+{% if selected.error %}<div class="alert alert-error">{{ selected.error }}</div>{% endif %}
+{% if selected.status in ['Queued', 'Running'] %}
+<div class="alert alert-info">{{ icon('loader', 'i-sm') }} <div>Evaluation is running. The page reloads when the run finishes.</div></div>
+{% endif %}
+
+<div class="kpi-grid" style="margin-bottom:1rem">
+  <div class="kpi"><div class="kpi-label">Samples</div><div class="kpi-value">{{ selected.sample_count|num }}</div><div class="kpi-meta">{{ selected.split }} split · {{ selected.fraud_predictions|num }} fraud predictions</div></div>
+  <div class="kpi"><div class="kpi-label">Accuracy</div><div class="kpi-value">{{ m.get('accuracy')|pct }}</div><div class="kpi-meta">{{ selected.correct_count|num }} correct · {{ selected.incorrect_count|num }} incorrect</div></div>
+  <div class="kpi"><div class="kpi-label">Recall</div><div class="kpi-value">{{ m.get('recall')|pct }}</div><div class="kpi-meta">fraud caught on this split</div></div>
+  <div class="kpi"><div class="kpi-label">F1</div><div class="kpi-value">{{ m.get('f1')|pct }}</div><div class="kpi-meta">threshold {{ selected.threshold|dec(4) }}</div></div>
+</div>
+
+<div class="split-2-1" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Metrics</div><h3 style="margin:0">Measured on {{ selected.split }}</h3></div></div>
+      <div class="card-body">
+        <div class="grid-2">
+          <div>
+            <div class="stat-row"><span class="label">Accuracy</span><span class="value">{{ m.get('accuracy')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Precision</span><span class="value">{{ m.get('precision')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Recall</span><span class="value">{{ m.get('recall')|pct }}</span></div>
+            <div class="stat-row"><span class="label">F1</span><span class="value">{{ m.get('f1')|pct }}</span></div>
+            <div class="stat-row"><span class="label">ROC-AUC</span><span class="value">{{ m.get('roc_auc')|pct }}</span></div>
+            <div class="stat-row"><span class="label">PR-AUC</span><span class="value">{{ m.get('pr_auc')|pct }}</span></div>
+          </div>
+          <div>
+            <div class="stat-row"><span class="label">True positives</span><span class="value">{{ m.get('true_positive')|num }}</span></div>
+            <div class="stat-row"><span class="label">True negatives</span><span class="value">{{ m.get('true_negative')|num }}</span></div>
+            <div class="stat-row"><span class="label">False positives</span><span class="value">{{ m.get('false_positive')|num }}</span></div>
+            <div class="stat-row"><span class="label">False negatives</span><span class="value">{{ m.get('false_negative')|num }}</span></div>
+            <div class="stat-row"><span class="label">False positive rate</span><span class="value">{{ m.get('false_positive_rate')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Duration</span><span class="value">{{ selected.duration_seconds|dec(2) if selected.duration_seconds is not none else '—' }} s</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Curves</div><h3 style="margin:0">ROC and precision–recall</h3></div></div>
+      <div class="card-body">
+        <div class="grid-2">
+          <div>
+            <div class="chart-wrap short"><canvas id="evalRoc" aria-label="ROC curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-2)"></span>ROC-AUC {{ m.get('roc_auc')|pct }}</span></div>
+          </div>
+          <div>
+            <div class="chart-wrap short"><canvas id="evalPr" aria-label="Precision recall curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-5)"></span>PR-AUC {{ m.get('pr_auc')|pct }}</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Per class</div><h3 style="margin:0">Classification report</h3></div></div>
+      <div class="table-wrap">
+        <table class="data-table" style="min-width:520px">
+          <thead><tr><th>Class</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">Support</th></tr></thead>
+          <tbody>
+            {% for label, values in report.items() %}
+            {% if values is mapping %}
+            <tr><td class="strong">{{ label }}</td><td class="num">{{ values.get('precision')|pct }}</td><td class="num">{{ values.get('recall')|pct }}</td><td class="num">{{ values.get('f1-score')|pct }}</td><td class="num">{{ values.get('support')|num }}</td></tr>
+            {% endif %}
+            {% else %}
+            {{ table_empty(5, 'No report stored', 'The evaluation may still be running.', 'file-text') }}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Confusion matrix</div><h3 style="margin:0">Predicted vs actual</h3></div></div>
+      <div class="card-body">
+        {% if cm.get('matrix') %}
+        <div class="cm-grid" style="grid-template-columns:90px 1fr 1fr">
+          <div class="cm-corner">actual ↓<br>predicted →</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][0]|num }}</span>true negative</div>
+          <div class="cm-cell fp"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][1]|num }}</span>false positive</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-cell miss"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][0]|num }}</span>false negative</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][1]|num }}</span>true positive</div>
+        </div>
+        {% else %}
+        <p class="small muted">No confusion matrix stored for this run.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Provenance</div><h3 style="margin:0">Run details</h3></div></div>
+      <div class="card-body">
+        <div class="stat-row"><span class="label">Experiment</span><span class="value mono small">EXP-{{ '%05d'|format(selected.experiment_id) }}</span></div>
+        <div class="stat-row"><span class="label">Model</span><span class="value small">{{ selected.experiment.model_name if selected.experiment else '—' }}</span></div>
+        <div class="stat-row"><span class="label">Dataset</span><span class="value small">{{ selected.dataset.name if selected.dataset else '—' }}</span></div>
+        <div class="stat-row"><span class="label">Split</span><span class="value">{{ selected.split }}</span></div>
+        <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ selected.threshold|dec(4) }}</span></div>
+        <div class="stat-row"><span class="label">Created by</span><span class="value small">{{ selected.created_by.full_name if selected.created_by else '—' }}</span></div>
+        <div class="stat-row"><span class="label">Created</span><span class="value small">{{ selected.created_at|dt }}</span></div>
+        <div class="stat-row"><span class="label">Finished</span><span class="value small">{{ selected.completed_at|dt if selected.completed_at else '—' }}</span></div>
+        {% if selected.log_text %}<pre class="log-panel" style="margin-top:.8rem;max-height:160px">{{ selected.log_text }}</pre>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if selected and selected.status in ['Queued', 'Running'] %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS) return;
+  FS.poll({
+    url: {{ url_for('api.evaluation_status', evaluation_id=selected.id)|tojson }},
+    interval: 2200,
+    onData: function (data) {
+      if (data.status && data.status !== 'Queued' && data.status !== 'Running') window.location.reload();
+    }
+  });
+});
+</script>
+{% elif selected and selected.status == 'Completed' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var roc = {{ (selected.roc_json or {})|tojson }};
+  var pr = {{ (selected.pr_json or {})|tojson }};
+  var colors = FS.chartColors();
+  if (roc.x && roc.x.length) {
+    FS.chart('evalRoc', {
+      type: 'line',
+      data: { labels: roc.x.map(function (v) { return v.toFixed(2); }), datasets: [
+        { label: 'ROC', data: roc.y, borderColor: colors.c2, backgroundColor: 'rgba(29,91,126,.12)', fill: true, pointRadius: 0, tension: .25 },
+        { label: 'Chance', data: roc.x, borderColor: colors.muted, borderDash: [4,4], pointRadius: 0, borderWidth: 1 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'False positive rate' }, grid: { display: false } }, y: { title: { display: true, text: 'True positive rate' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+  if (pr.recall && pr.recall.length) {
+    FS.chart('evalPr', {
+      type: 'line',
+      data: { labels: pr.recall.map(function (v) { return v.toFixed(2); }), datasets: [
+        { label: 'Precision', data: pr.precision, borderColor: colors.c5, backgroundColor: 'rgba(163,40,60,.12)', fill: true, pointRadius: 0, tension: .25 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'Recall' }, grid: { display: false } }, y: { title: { display: true, text: 'Precision' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

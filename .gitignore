@@ -1,0 +1,22 @@
+# Environment & Secrets
+.env
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local Database
+instance/
+*.db
+*.db.backup
+
+# User Uploads & Large Media
+uploads/
+Vedio/
+*.mp4
+
+# Heavy Model Artifacts (remove these lines only if you want small demo models tracked)
+artifacts/

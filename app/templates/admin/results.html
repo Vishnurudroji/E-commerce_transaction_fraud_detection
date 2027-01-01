@@ -1,0 +1,288 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, empty_state, table_empty, demo_notice %}
+{% block title %}View Results · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>View Results</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Measured evidence</div>
+    <h1>Experiment results</h1>
+    <p>Every number on this page is read from the stored experiment record. No metric is estimated or pre-filled.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.testing') }}">{{ icon('flask-conical', 'i-sm') }} Testing dataset</a>
+    {% if selected %}<a class="btn btn-primary" href="{{ url_for('admin.download_report', experiment_id=selected.id) }}">{{ icon('download', 'i-sm') }} Download report</a>{% endif %}
+  </div>
+</div>
+
+{% if not experiments %}
+<div class="card">
+  {{ empty_state('No experiments yet', 'Train one of the three scenarios first. Results, curves, and thresholds will appear here when a run completes.', 'chart-no-axes-combined', url_for('admin.training'), 'Go to training') }}
+</div>
+{% else %}
+{% if selected and selected.dataset and selected.dataset.is_synthetic %}{{ demo_notice() }}{% endif %}
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="table-toolbar">
+    <div><div class="eyebrow" style="margin:0">Comparison</div><strong>All experiments</strong></div>
+    <div class="spacer"></div>
+    <span class="badge">{{ experiments|length }} record{{ '' if experiments|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Experiment</th><th>Scenario</th><th>Model</th><th>Status</th><th class="num">Accuracy</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">ROC-AUC</th><th class="num">Threshold</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for exp in experiments %}
+        {% set m = exp.metrics_json or {} %}
+        <tr class="{{ 'current' if selected and exp.id == selected.id }}">
+          <td class="small">{{ 'EXP-%05d'|format(exp.id) }}{% if exp.is_active %} <span class="badge badge-primary">Active</span>{% endif %}</td>
+          <td>{{ scenario_badge(exp.scenario) }}</td>
+          <td class="small">{{ exp.model_name }}</td>
+          <td>{{ status_badge(exp.status) }}</td>
+          <td class="num">{{ m.get('accuracy')|pct }}</td>
+          <td class="num">{{ m.get('precision')|pct }}</td>
+          <td class="num">{{ m.get('recall')|pct }}</td>
+          <td class="num">{{ m.get('f1')|pct }}</td>
+          <td class="num">{{ m.get('roc_auc')|pct }}</td>
+          <td class="num">{{ exp.threshold|dec(4) if exp.threshold is not none else '—' }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.results', experiment_id=exp.id) }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if selected %}
+{% set m = selected.metrics_json or {} %}
+{% set cm = selected.confusion_matrix_json or {} %}
+{% set report = selected.classification_report_json or {} %}
+{% set roc = selected.roc_json or {} %}
+{% set pr = selected.pr_json or {} %}
+{% set threshold = selected.threshold_json or {} %}
+{% set config = selected.config_json or {} %}
+{% set loss = selected.loss_curve_json or [] %}
+
+<div class="page-header" style="margin-top:.5rem">
+  <div>
+    <div class="eyebrow">Selected experiment</div>
+    <h2 style="margin:.2rem 0 .3rem">EXP-{{ '%05d'|format(selected.id) }} · {{ selected.name }}</h2>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap">{{ scenario_badge(selected.scenario) }} {{ status_badge(selected.status) }} <span class="badge">{{ selected.model_name }}</span>{% if selected.is_active %}<span class="badge badge-primary">Active model</span>{% endif %}</div>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.training', experiment_id=selected.id) }}">{{ icon('brain-circuit', 'i-sm') }} Experiment</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.testing', evaluation_id=0) if false else url_for('admin.testing') }}">{{ icon('flask-conical', 'i-sm') }} Evaluate</a>
+  </div>
+</div>
+
+{% if selected.error %}<div class="alert alert-error"><div><strong>Experiment error.</strong> {{ selected.error }}</div></div>{% endif %}
+{% if selected.status != 'Completed' %}
+<div class="alert alert-warning">{{ icon('alert-triangle', 'i-sm') }} <div>This experiment is <strong>{{ selected.status }}</strong>. Metrics are only shown for completed runs.</div></div>
+{% else %}
+
+<div class="kpi-grid" style="margin-bottom:1rem">
+  <div class="kpi"><span class="kpi-icon">{{ icon('target') }}</span><div class="kpi-label">Accuracy</div><div class="kpi-value">{{ m.get('accuracy')|pct }}</div><div class="kpi-meta">{{ m.get('true_positive', 0)|num }} TP · {{ m.get('true_negative', 0)|num }} TN</div></div>
+  <div class="kpi"><span class="kpi-icon">{{ icon('target') }}</span><div class="kpi-label">Precision</div><div class="kpi-value">{{ m.get('precision')|pct }}</div><div class="kpi-meta">{{ m.get('false_positive', 0)|num }} false positives</div></div>
+  <div class="kpi"><span class="kpi-icon">{{ icon('activity') }}</span><div class="kpi-label">Recall</div><div class="kpi-value">{{ m.get('recall')|pct }}</div><div class="kpi-meta">{{ m.get('false_negative', 0)|num }} missed fraud</div></div>
+  <div class="kpi"><span class="kpi-icon">{{ icon('gauge') }}</span><div class="kpi-label">F1 / ROC-AUC</div><div class="kpi-value">{{ m.get('f1')|pct }}</div><div class="kpi-meta">ROC-AUC {{ m.get('roc_auc')|pct }} · PR-AUC {{ m.get('pr_auc')|pct }}</div></div>
+</div>
+
+<div class="split-2-1" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Curves</div><h3 style="margin:0">ROC and precision–recall</h3></div><span class="badge">Test split</span></div>
+      <div class="card-body">
+        <div class="grid-2">
+          <div>
+            <div class="chart-wrap short"><canvas id="resultRoc" aria-label="ROC curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-2)"></span>ROC-AUC {{ m.get('roc_auc')|pct }}</span></div>
+          </div>
+          <div>
+            <div class="chart-wrap short"><canvas id="resultPr" aria-label="Precision recall curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-5)"></span>PR-AUC {{ m.get('pr_auc')|pct }}</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if loss %}
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Graph training</div><h3 style="margin:0">Epoch loss and validation F1</h3></div></div>
+      <div class="card-body"><div class="chart-wrap"><canvas id="resultLoss" aria-label="Training loss curve"></canvas></div></div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Per class</div><h3 style="margin:0">Classification report</h3></div></div>
+      <div class="table-wrap">
+        <table class="data-table" style="min-width:520px">
+          <thead><tr><th>Class</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">Support</th></tr></thead>
+          <tbody>
+            {% for label, values in report.items() %}
+            {% if values is mapping %}
+            <tr><td class="strong">{{ label }}</td><td class="num">{{ values.get('precision')|pct }}</td><td class="num">{{ values.get('recall')|pct }}</td><td class="num">{{ values.get('f1-score')|pct }}</td><td class="num">{{ values.get('support')|num }}</td></tr>
+            {% endif %}
+            {% else %}
+            {{ table_empty(5, 'No classification report', 'The report was not stored for this experiment.', 'file-text') }}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Configuration</div><h3 style="margin:0">What produced these numbers</h3></div></div>
+      <div class="card-body">
+        <div class="grid-2">
+          <div>
+            <div class="stat-row"><span class="label">Dataset</span><span class="value small">{{ selected.dataset.name if selected.dataset else '—' }}</span></div>
+            <div class="stat-row"><span class="label">Synthetic</span><span class="value small">{{ 'Yes' if selected.dataset and selected.dataset.is_synthetic else 'No' }}</span></div>
+            <div class="stat-row"><span class="label">Preprocessing run</span><span class="value mono small">{{ 'PRE-%05d'|format(selected.preprocessing_id) if selected.preprocessing_id else '—' }}</span></div>
+            <div class="stat-row"><span class="label">Model version</span><span class="value mono small">{{ selected.model_version or '—' }}</span></div>
+            <div class="stat-row"><span class="label">Trained</span><span class="value small">{{ selected.completed_at|dt }}</span></div>
+            <div class="stat-row"><span class="label">Training time</span><span class="value small">{{ selected.train_seconds|dec(2) }} s</span></div>
+            <div class="stat-row"><span class="label">Inference</span><span class="value small">{{ selected.inference_latency_ms|dec(3) }} ms / transaction</span></div>
+          </div>
+          <div>
+            <div class="stat-row"><span class="label">Threshold objective</span><span class="value small">{{ threshold.get('objective', '—') }}</span></div>
+            <div class="stat-row"><span class="label">Frozen threshold</span><span class="value">{{ selected.threshold|dec(4) }}</span></div>
+            <div class="stat-row"><span class="label">Minimum precision</span><span class="value">{{ threshold.get('minimum_precision', '—')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Constraint met</span><span class="value small">{{ 'Yes' if threshold.get('constraint_met') else 'No' }}</span></div>
+            <div class="stat-row"><span class="label">Resampling</span><span class="value small">{{ (config.get('imbalance', {}) or {}).get('method', '—') }} · train only</span></div>
+            <div class="stat-row"><span class="label">Seed</span><span class="value">{{ config.get('random_seed', '—') }}</span></div>
+            <div class="stat-row"><span class="label">Evaluation split</span><span class="value small">{{ m.get('evaluation_type', 'test') }}</span></div>
+          </div>
+        </div>
+        {% if threshold.get('fallback_policy') %}<div class="alert alert-warning" style="margin-top:.8rem;margin-bottom:0">{{ threshold.get('fallback_policy') }}</div>{% endif %}
+        {% if config %}
+        <div class="eyebrow" style="margin-top:1rem">Stored config</div>
+        <pre class="log-panel" style="max-height:220px">{{ config|tojson(indent=2) }}</pre>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Confusion matrix</div><h3 style="margin:0">Predicted vs actual</h3></div></div>
+      <div class="card-body">
+        {% if cm.get('matrix') %}
+        <div class="cm-grid" style="grid-template-columns:90px 1fr 1fr">
+          <div class="cm-corner">actual ↓<br>predicted →</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][0]|num }}</span>true negative</div>
+          <div class="cm-cell fp"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][1]|num }}</span>false positive</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-cell miss"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][0]|num }}</span>false negative</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][1]|num }}</span>true positive</div>
+        </div>
+        {% else %}
+        <p class="small muted">No confusion matrix stored.</p>
+        {% endif %}
+        <div class="hr"></div>
+        <div class="stat-row"><span class="label">False positive rate</span><span class="value">{{ m.get('false_positive_rate')|pct }}</span></div>
+        <div class="stat-row"><span class="label">False negative rate</span><span class="value">{{ m.get('false_negative_rate')|pct }}</span></div>
+        <div class="stat-row"><span class="label">Predicted fraud</span><span class="value">{{ m.get('predicted_fraud')|num }}</span></div>
+        <div class="stat-row"><span class="label">Fraud support</span><span class="value">{{ m.get('fraud_support')|num }}</span></div>
+        <div class="stat-row"><span class="label">Legitimate support</span><span class="value">{{ m.get('legitimate_support')|num }}</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Threshold frontier</div><h3 style="margin:0">Selection on validation</h3></div></div>
+      <div class="card-body">
+        <div class="chart-wrap short"><canvas id="resultThreshold" aria-label="Threshold frontier"></canvas></div>
+        {% if threshold.get('frontier') %}
+        <div class="legend-row" style="margin-top:.5rem">
+          <span><span class="legend-sq" style="background:var(--chart-2)"></span>F1</span>
+          <span><span class="legend-sq" style="background:var(--chart-5)"></span>Precision</span>
+          <span><span class="legend-sq" style="background:var(--chart-4)"></span>Recall</span>
+        </div>
+        <p class="tiny muted" style="margin-top:.6rem">The chosen threshold maximises {{ threshold.get('objective', 'F1') }} subject to minimum precision {{ threshold.get('minimum_precision', 0)|pct }}, using validation predictions only.</p>
+        {% else %}
+        <p class="small muted">No threshold frontier was stored.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Limitations</div><h3 style="margin:0">Read these honestly</h3></div></div>
+      <div class="card-body">
+        <ul class="small muted" style="padding-left:1.1rem;line-height:1.55;margin:0">
+          <li>Metrics are measured on a {{ m.get('evaluation_type', 'test') }} split{% if selected.dataset and selected.dataset.is_synthetic %}, and the data is a deterministic synthetic sample{% endif %}.</li>
+          <li>The threshold was chosen on validation data, then frozen before test scoring.</li>
+          <li>ROC-AUC and PR-AUC summarise ranking; the operational decision still uses the frozen threshold.</li>
+          <li>This is decision support, not proof of fraud. Human review remains required.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if selected and selected.status == 'Completed' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var colors = FS.chartColors();
+  var roc = {{ (selected.roc_json or {})|tojson }};
+  var pr = {{ (selected.pr_json or {})|tojson }};
+  var loss = {{ (selected.loss_curve_json or [])|tojson }};
+  var threshold = {{ (selected.threshold_json or {})|tojson }};
+
+  if (roc.x && roc.x.length) {
+    FS.chart('resultRoc', {
+      type: 'line',
+      data: { labels: roc.x.map(function (v) { return Number(v).toFixed(2); }), datasets: [
+        { label: 'ROC', data: roc.y, borderColor: colors.c2, backgroundColor: 'rgba(29,91,126,.12)', fill: true, pointRadius: 0, borderWidth: 2, tension: .25 },
+        { label: 'Chance', data: roc.x, borderColor: colors.muted, borderDash: [4, 4], pointRadius: 0, borderWidth: 1 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'False positive rate' }, grid: { display: false } }, y: { title: { display: true, text: 'True positive rate' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+  if (pr.recall && pr.recall.length) {
+    FS.chart('resultPr', {
+      type: 'line',
+      data: { labels: pr.recall.map(function (v) { return Number(v).toFixed(2); }), datasets: [
+        { label: 'Precision', data: pr.precision, borderColor: colors.c5, backgroundColor: 'rgba(163,40,60,.12)', fill: true, pointRadius: 0, borderWidth: 2, tension: .25 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'Recall' }, grid: { display: false } }, y: { title: { display: true, text: 'Precision' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+  if (loss && loss.length) {
+    FS.chart('resultLoss', {
+      type: 'line',
+      data: { labels: loss.map(function (row) { return row.epoch; }), datasets: [
+        { label: 'Training loss', data: loss.map(function (row) { return row.train_loss; }), borderColor: colors.c5, pointRadius: 0, borderWidth: 2, tension: .3, yAxisID: 'y' },
+        { label: 'Validation F1', data: loss.map(function (row) { return row.validation_f1; }), borderColor: colors.c2, pointRadius: 0, borderWidth: 2, tension: .3, yAxisID: 'y1' }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: {
+        x: { title: { display: true, text: 'Epoch' }, grid: { display: false } },
+        y: { position: 'left', title: { display: true, text: 'Loss' }, grid: { color: colors.grid } },
+        y1: { position: 'right', title: { display: true, text: 'Validation F1' }, min: 0, max: 1, grid: { drawOnChartArea: false } }
+      } }
+    });
+  }
+  if (threshold.frontier && threshold.frontier.length) {
+    FS.chart('resultThreshold', {
+      type: 'line',
+      data: { labels: threshold.frontier.map(function (row) { return Number(row.threshold).toFixed(2); }), datasets: [
+        { label: 'F1', data: threshold.frontier.map(function (row) { return row.f1; }), borderColor: colors.c2, pointRadius: 0, borderWidth: 2, tension: .2 },
+        { label: 'Precision', data: threshold.frontier.map(function (row) { return row.precision; }), borderColor: colors.c5, pointRadius: 0, borderWidth: 2, tension: .2 },
+        { label: 'Recall', data: threshold.frontier.map(function (row) { return row.recall; }), borderColor: colors.c4, pointRadius: 0, borderWidth: 2, tension: .2 },
+        { label: 'Selected', data: threshold.frontier.map(function (row) { return row.threshold === threshold.threshold ? row.f1 : null; }), borderColor: colors.c1, backgroundColor: colors.c1, pointRadius: 4, showLine: false }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'Threshold' }, grid: { display: false } }, y: { min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

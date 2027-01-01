@@ -1,0 +1,73 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, verdict_badge, risk_badge, scenario_badge, pagination as pagination_nav, table_empty %}
+{% block title %}View User History Data · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>User history</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Audit-ready history</div>
+    <h1>User history data</h1>
+    <p>Every prediction recorded by every analyst in one filterable log. Use this view to trace decisions by user, label, model, or date.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.users') }}">{{ icon('users', 'i-sm') }} User accounts</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.user_predictions') }}">{{ icon('scan-search', 'i-sm') }} Predicted results</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar" style="align-items:flex-start">
+    <form class="filter-row" method="get" action="{{ url_for('admin.history') }}" style="flex-wrap:wrap">
+      <input class="form-control" type="search" name="search" value="{{ filters.get('search', '') }}" placeholder="Transaction ID or model…" aria-label="Search transaction ID or model">
+      <select class="form-select" name="user_id" aria-label="Filter by user">
+        <option value="">All users</option>
+        {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if filters.get('user_id')|string == u.id|string }}>{{ u.full_name }}</option>{% endfor %}
+      </select>
+      <select class="form-select" name="label" aria-label="Filter by predicted label">
+        <option value="">All verdicts</option>
+        <option value="Fraud" {{ 'selected' if filters.get('label') == 'Fraud' }}>Fraud</option>
+        <option value="Legitimate" {{ 'selected' if filters.get('label') == 'Legitimate' }}>Legitimate</option>
+      </select>
+      <input class="form-control" type="date" name="start" value="{{ filters.get('start', '') }}" aria-label="Start date">
+      <input class="form-control" type="date" name="end" value="{{ filters.get('end', '') }}" aria-label="End date">
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon('filter', 'i-sm') }} Apply</button>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.history') }}">Reset</a>
+    </form>
+    <div class="spacer"></div>
+    <span class="badge">{{ pagination.total|num }} record{{ '' if pagination.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Prediction</th><th>Transaction</th><th>User</th><th>Scenario</th><th>Model</th><th>Verdict</th><th>Risk</th><th class="num">Probability</th><th class="num">Threshold</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for p in pagination.items %}
+        <tr>
+          <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+          <td class="small mono">{{ p.transaction_id or '—' }}</td>
+          <td class="small">{{ p.user.full_name if p.user else '—' }}</td>
+          <td>{{ scenario_badge(p.scenario) }}</td>
+          <td class="small">{{ p.model_name }}</td>
+          <td>{{ verdict_badge(p.predicted_label) }}</td>
+          <td>{{ risk_badge(p.risk_level) }}</td>
+          <td class="num">{{ p.probability|pct(2) }}</td>
+          <td class="num">{{ p.threshold|pct(1) }}</td>
+          <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+          <td class="actions">
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prediction_detail', prediction_id=p.id) }}" title="Prediction detail">{{ icon('eye', 'i-sm') }}</a>
+            {% if p.graph_json %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.graph_explorer', prediction_id=p.id) }}" title="Graph explorer">{{ icon('network', 'i-sm') }}</a>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {{ table_empty(11, 'No history matches', 'Clear the filters or run a prediction from the user workspace.', 'history') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pagination.pages > 1 %}
+  <div class="card-body" style="padding-top:.4rem">
+    {{ pagination_nav(pagination) }}
+    <div class="tiny muted" style="text-align:center;margin-top:.4rem">Showing page {{ pagination.page }} of {{ pagination.pages }} · {{ pagination.total|num }} total records</div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

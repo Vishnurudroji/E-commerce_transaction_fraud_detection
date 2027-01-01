@@ -1,0 +1,71 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, table_empty %}
+{% block title %}Audit Trail · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Audit trail</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Accountability</div>
+    <h1>Audit trail</h1>
+    <p>The latest 300 security-relevant events stored by the application: sign-ins, uploads, training, evaluations, predictions, downloads, and permission denials.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.users') }}">{{ icon('users', 'i-sm') }} User data</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.models') }}">{{ icon('layers', 'i-sm') }} Model registry</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar">
+    <form class="filter-row" onsubmit="return false">
+      <input class="form-control" type="search" id="audit-search" placeholder="Filter action, user, or entity…" aria-label="Filter audit rows">
+    </form>
+    <div class="spacer"></div>
+    <span class="badge" id="audit-count">{{ logs|length }} event{{ '' if logs|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table" id="audit-table">
+      <thead><tr><th>When</th><th>User</th><th>Action</th><th>Entity</th><th>Detail</th><th>IP</th></tr></thead>
+      <tbody>
+        {% for log in logs %}
+        <tr data-audit-row data-search="{{ (log.user.full_name if log.user else 'System') ~ ' ' ~ log.action ~ ' ' ~ (log.entity_type or '') ~ ' ' ~ (log.entity_id or '') ~ ' ' ~ (log.detail or '') }}">
+          <td class="small muted nowrap">{{ log.created_at|dt('%d %b %Y, %H:%M:%S') }}</td>
+          <td class="small">{{ log.user.full_name if log.user else 'System' }}</td>
+          <td><span class="badge {{ 'badge-danger' if 'denied' in log.action or 'fail' in log.action else ('badge-primary' if log.action.startswith('model.') or log.action.startswith('prediction.') else '') }}">{{ log.action }}</span></td>
+          <td class="small mono">{{ log.entity_type or '—' }}{% if log.entity_id %} · {{ log.entity_id }}{% endif %}</td>
+          <td class="small">{{ log.detail or '—' }}</td>
+          <td class="tiny mono">{{ log.ip_address or '—' }}</td>
+        </tr>
+        {% else %}
+        {{ table_empty(6, 'No audit events', 'Activity will be recorded as administrators and analysts use the application.', 'activity') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-body" id="audit-empty" style="display:none">
+    <p class="small muted" style="margin:0">No stored audit row matches that filter.</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var input = document.getElementById('audit-search');
+  if (!input) return;
+  var rows = Array.prototype.slice.call(document.querySelectorAll('[data-audit-row]'));
+  var count = document.getElementById('audit-count');
+  var empty = document.getElementById('audit-empty');
+  input.addEventListener('input', function () {
+    var term = this.value.trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function (row) {
+      var match = !term || (row.getAttribute('data-search') || '').toLowerCase().indexOf(term) !== -1;
+      row.style.display = match ? '' : 'none';
+      if (match) shown++;
+    });
+    if (count) count.textContent = shown + ' event' + (shown === 1 ? '' : 's');
+    if (empty) empty.style.display = shown ? 'none' : '';
+  });
+});
+</script>
+{% endblock %}

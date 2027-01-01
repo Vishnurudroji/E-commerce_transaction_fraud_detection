@@ -1,0 +1,251 @@
+{% extends 'layouts/public.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge %}
+{% block title %}{{ app_name }} — {{ app_subtitle }}{% endblock %}
+{% block content %}
+
+<section class="landing-hero">
+  <div>
+    <div class="eyebrow">· Financial Security · {{ app_version }}</div>
+    <h1>Fraud hides in <em>connections.</em></h1>
+    <p class="hero-copy">
+      FraudShield is a leakage-aware research cockpit for e-commerce transaction fraud detection.
+      It compares conventional tabular learning, transaction-centric GraphSAGE, and hybrid
+      graph-informed fusion on the same auditable splits — then explains each prediction.
+    </p>
+    <div class="hero-actions">
+      {% if current_user.is_authenticated %}
+        <a class="btn btn-primary btn-lg" href="{{ url_for('admin.home') if current_user.is_admin else url_for('user.home') }}">
+          Open workspace {{ icon('arrow-right', 'i-sm') }}
+        </a>
+      {% else %}
+        <a class="btn btn-primary btn-lg" href="{{ url_for('auth.login') }}">Enter the workspace {{ icon('arrow-right', 'i-sm') }}</a>
+        <a class="btn btn-secondary btn-lg" href="{{ url_for('main.methodology') }}">Read methodology</a>
+      {% endif %}
+    </div>
+    <div class="hero-proof">
+      <div><strong>{{ stats.datasets|num }}</strong><span>Datasets</span></div>
+      <div><strong>{{ stats.experiments|num }}</strong><span>Completed models</span></div>
+      <div><strong>{{ stats.predictions|num }}</strong><span>Predictions</span></div>
+      <div><strong>{{ stats.users|num }}</strong><span>Accounts</span></div>
+    </div>
+  </div>
+
+  <div class="hero-visual" aria-label="Illustrative graph motif">
+    <svg class="network-svg" viewBox="0 0 620 520" aria-hidden="true">
+      <defs>
+        <radialGradient id="heroGlow" cx="50%" cy="45%" r="55%">
+          <stop offset="0%" stop-color="var(--accent)" stop-opacity=".55"/>
+          <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="620" height="520" fill="url(#heroGlow)"/>
+      <g stroke="var(--mid)" stroke-opacity=".4" fill="none">
+        <path d="M310 250L160 120M310 250L470 110M310 250L120 330M310 250L500 330M310 250L220 420M310 250L420 430"/>
+        <path d="M160 120L470 110M120 330L220 420M500 330L420 430M160 120L120 330M470 110L500 330"/>
+        <path d="M160 120L310 250L470 110M120 330L310 250L500 330"/>
+      </g>
+      <g fill="var(--primary-2)" fill-opacity=".16" stroke="var(--primary-2)" stroke-width="1.2">
+        <circle cx="160" cy="120" r="26"/><circle cx="470" cy="110" r="22"/><circle cx="120" cy="330" r="20"/>
+        <circle cx="500" cy="330" r="24"/><circle cx="220" cy="420" r="18"/><circle cx="420" cy="430" r="21"/>
+      </g>
+      <g fill="var(--primary-2)" fill-opacity=".85">
+        <circle cx="160" cy="120" r="6"/><circle cx="470" cy="110" r="5"/><circle cx="120" cy="330" r="5"/>
+        <circle cx="500" cy="330" r="6"/><circle cx="220" cy="420" r="4"/><circle cx="420" cy="430" r="5"/>
+      </g>
+      <circle cx="310" cy="250" r="44" fill="var(--primary)" stroke="var(--surface)" stroke-width="4"/>
+      <circle cx="310" cy="250" r="58" fill="none" stroke="var(--primary-2)" stroke-opacity=".45" stroke-dasharray="4 5"/>
+      <text x="310" y="244" text-anchor="middle" fill="var(--surface)" font-family="Newsreader, serif" font-size="17">TXN</text>
+      <text x="310" y="264" text-anchor="middle" fill="var(--accent)" font-family="Inter, sans-serif" font-size="9" letter-spacing="1.4">TARGET</text>
+      <g font-family="Inter, sans-serif" font-size="9" fill="var(--muted)">
+        <text x="160" y="154" text-anchor="middle">device</text>
+        <text x="470" y="144" text-anchor="middle">payment</text>
+        <text x="120" y="362" text-anchor="middle">IP</text>
+        <text x="500" y="362" text-anchor="middle">shipping</text>
+        <text x="220" y="452" text-anchor="middle">category</text>
+        <text x="420" y="462" text-anchor="middle">account age</text>
+      </g>
+    </svg>
+    <div class="hero-panel">
+      <div>
+        <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.1em">Illustrative graph motif</div>
+        <div style="font-weight:600;margin-top:2px">Transaction → entity → transaction</div>
+      </div>
+      <span class="badge badge-primary">{{ icon('network', 'i-sm') }} k-hop view</span>
+    </div>
+  </div>
+</section>
+
+<section class="landing-section" style="padding-top:1rem">
+  <div class="grid-3" style="align-items:stretch">
+    <div class="card card-pad card-tint">
+      <div class="eyebrow" style="margin-bottom:.4rem">Operational truth</div>
+      <h3 style="margin-bottom:.4rem">No metric theatre.</h3>
+      <p class="small muted" style="margin-bottom:0">Every number on the dashboards is read from a persisted experiment or prediction. Empty states stay empty until real work is completed.</p>
+    </div>
+    <div class="card card-pad">
+      <div class="eyebrow" style="margin-bottom:.4rem">Leakage discipline</div>
+      <h3 style="margin-bottom:.4rem">Train-only fitting.</h3>
+      <p class="small muted" style="margin-bottom:0">Scaling, encoding, and SMOTE-ENN are fitted on the training partition only. Thresholds are selected on validation; test labels are never used to tune.</p>
+    </div>
+    <div class="card card-pad">
+      <div class="eyebrow" style="margin-bottom:.4rem">Inspectable evidence</div>
+      <h3 style="margin-bottom:.4rem">Explainable by default.</h3>
+      <p class="small muted" style="margin-bottom:0">SHAP for tree models, honest occlusion sensitivity for the ANN, and real k-hop neighbourhoods for graph predictions.</p>
+    </div>
+  </div>
+</section>
+
+<section class="landing-section tinted" id="scenarios">
+  <div class="section-inner">
+    <div class="section-head">
+      <div class="eyebrow">Three scenarios · one protocol</div>
+      <h2>Progress from features to relationships.</h2>
+      <p>The comparison is designed to isolate what graph structure adds. All scenarios share the same validated splits and frozen decision threshold policy.</p>
+    </div>
+    <div class="method-grid">
+      <article class="method-card">
+        <div class="tag">Scenario 1</div>
+        <h4>Tabular machine learning</h4>
+        <p>Random Forest, Gradient Boosting, and an MLP over engineered transaction features. Strong baselines with SHAP explanations for tree ensembles.</p>
+        <div style="margin-top:1rem" class="chip-row">
+          <span class="chip">Random Forest</span><span class="chip">Gradient Boosting</span><span class="chip">ANN</span>
+        </div>
+      </article>
+      <article class="method-card">
+        <div class="tag">Scenario 2</div>
+        <h4>Transaction-centric GraphSAGE</h4>
+        <p>A heterogeneous graph of transactions and shared entities, trained with transaction-only masks. Entity nodes are unlabelled by design.</p>
+        <div style="margin-top:1rem" class="chip-row">
+          <span class="chip">2-layer SAGE</span><span class="chip">Entity edges</span><span class="chip">kNN similarity</span>
+        </div>
+      </article>
+      <article class="method-card">
+        <div class="tag">Scenario 3</div>
+        <h4>Hybrid GNN + ML fusion</h4>
+        <p>GraphSAGE embeddings are reduced with train-only PCA and fused with tabular features before a conventional classifier makes the decision.</p>
+        <div style="margin-top:1rem" class="chip-row">
+          <span class="chip">Embedding fusion</span><span class="chip">Optional GNN probability</span><span class="chip">SMOTE-ENN</span>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="landing-section">
+  <div class="split">
+    <div>
+      <div class="eyebrow">The protocol</div>
+      <h2>Auditable from upload to evidence.</h2>
+      <p class="muted">The same pipeline drives the admin workspace and the analyst workspace. Statuses, logs, and artifacts are persisted, so every result can be traced to a dataset, a preprocessing run, and an experiment.</p>
+      <div class="note-box" style="margin-top:1.2rem">
+        <strong>Honest limitations.</strong> Transductive graph training and entity-hash node features are pragmatic choices, not the final word. The bundled demo is synthetic and is labelled as such everywhere it appears.
+      </div>
+    </div>
+    <div class="workflow">
+      <div class="workflow-card">
+        <h4>Administrator</h4>
+        <div class="steps">
+          <div class="step"><span class="step-num">1</span><span>Upload and validate a labelled transaction CSV.</span></div>
+          <div class="step"><span class="step-num">2</span><span>Run preprocessing with persisted split metadata.</span></div>
+          <div class="step"><span class="step-num">3</span><span>Train a scenario and compare measured metrics.</span></div>
+          <div class="step"><span class="step-num">4</span><span>Evaluate on the held-out test partition.</span></div>
+          <div class="step"><span class="step-num">5</span><span>Inspect graphs, users, histories, and audit events.</span></div>
+        </div>
+      </div>
+      <div class="workflow-card">
+        <h4>Analyst</h4>
+        <div class="steps">
+          <div class="step"><span class="step-num">1</span><span>Choose an active completed model.</span></div>
+          <div class="step"><span class="step-num">2</span><span>Enter one transaction or upload a batch CSV.</span></div>
+          <div class="step"><span class="step-num">3</span><span>Read probability, threshold, and risk band.</span></div>
+          <div class="step"><span class="step-num">4</span><span>Open the local explanation and graph evidence.</span></div>
+          <div class="step"><span class="step-num">5</span><span>Review only your own prediction history.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="landing-section tinted">
+  <div class="section-inner">
+    <div class="section-head" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;max-width:none;align-items:flex-end">
+      <div style="max-width:680px">
+        <div class="eyebrow">Measured, not mocked</div>
+        <h2>Latest completed experiment.</h2>
+        <p>This panel is populated from the database. If no experiment has completed, it stays empty.</p>
+      </div>
+      {% if featured %}<a class="btn btn-secondary" href="{{ url_for('auth.login') }}">View in workspace {{ icon('arrow-right', 'i-sm') }}</a>{% endif %}
+    </div>
+
+    {% if featured %}
+      {% set m = featured.metrics_json or {} %}
+      <div class="card" style="overflow:hidden">
+        <div class="card-head" style="align-items:center">
+          <div>
+            <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.4rem">
+              {{ scenario_badge(featured.scenario) }}
+              <span class="badge">{{ featured.model_version or ('EXP-%05d'|format(featured.id)) }}</span>
+              {% if featured.dataset and featured.dataset.is_synthetic %}<span class="badge badge-warning">Synthetic demo data</span>{% endif %}
+            </div>
+            <h3 style="margin:0">{{ featured.name }}</h3>
+            <div class="small muted">{{ featured.model_name }} · threshold {{ featured.threshold|dec(2) }} · completed {{ featured.completed_at|dt }}</div>
+          </div>
+          <span class="badge badge-success badge-dot">Completed</span>
+        </div>
+        <div class="card-body">
+          <div class="kpi-grid" style="margin-bottom:0">
+            <div class="kpi"><div class="kpi-label">Accuracy</div><div class="kpi-value">{{ m.get('accuracy')|pct }}</div><div class="kpi-meta">held-out test</div></div>
+            <div class="kpi"><div class="kpi-label">Precision</div><div class="kpi-value">{{ m.get('precision')|pct }}</div><div class="kpi-meta">fraud class</div></div>
+            <div class="kpi"><div class="kpi-label">Recall</div><div class="kpi-value">{{ m.get('recall')|pct }}</div><div class="kpi-meta">fraud class</div></div>
+            <div class="kpi"><div class="kpi-label">F1</div><div class="kpi-value">{{ m.get('f1')|pct }}</div><div class="kpi-meta">test partition</div></div>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="card">
+        <div class="empty-state">
+          <div class="icon-box">{{ icon('flask-conical') }}</div>
+          <h4>No completed experiment yet</h4>
+          <p>The system does not fabricate results. Sign in as an administrator, upload or seed data, preprocess it, and train a scenario to populate this section with measured metrics.</p>
+          <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}">Sign in to train</a>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="landing-section">
+  <div class="split" style="align-items:center">
+    <div>
+      <div class="eyebrow">Data honesty</div>
+      <h2>Synthetic demos are labelled synthetic.</h2>
+      <p class="muted">The bundled demonstration dataset is generated deterministically by FraudShield. It exists so the full upload → preprocessing → training → prediction flow can be exercised without pretending to reproduce a published benchmark.</p>
+      <ul class="small muted" style="padding-left:1.1rem;line-height:2">
+        <li>No Kaggle dataset is redistributed.</li>
+        <li>Demo metrics describe the synthetic sample only.</li>
+        <li>Real uploads must contain a target column and an amount column.</li>
+        <li>Predictions are decision support, not proof of fraud.</li>
+      </ul>
+    </div>
+    <div class="card card-pad">
+      <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.7rem">
+        <span class="icon-box" style="width:38px;height:38px;border-radius:9px;background:var(--tint);color:var(--primary-2);display:grid;place-items:center">{{ icon('database') }}</span>
+        <div>
+          <div style="font-weight:600">{{ latest_dataset.name if latest_dataset else 'No dataset yet' }}</div>
+          <div class="tiny muted">{{ latest_dataset.category if latest_dataset else 'Upload a CSV from the admin workspace' }}</div>
+        </div>
+      </div>
+      {% if latest_dataset %}
+      <div class="stat-row"><span class="label">Rows</span><span class="value">{{ latest_dataset.row_count|num }}</span></div>
+      <div class="stat-row"><span class="label">Columns</span><span class="value">{{ latest_dataset.column_count|num }}</span></div>
+      <div class="stat-row"><span class="label">Status</span><span class="value">{{ latest_dataset.status }}</span></div>
+      <div class="stat-row"><span class="label">Origin</span><span class="value">{{ 'Synthetic demo' if latest_dataset.is_synthetic else 'User upload' }}</span></div>
+      {% else %}
+      <p class="small muted">Once a dataset is uploaded, its real dimensions appear here.</p>
+      {% endif %}
+      <a class="btn btn-secondary btn-sm btn-block" style="margin-top:.8rem" href="{{ url_for('main.projects') }}">See the project hub</a>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

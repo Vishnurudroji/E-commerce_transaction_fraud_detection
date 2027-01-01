@@ -1,0 +1,148 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, metric, verdict_badge, risk_badge, scenario_badge, empty_state, table_empty %}
+{% block title %}User Home · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span><span>Home</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Analyst workspace</div>
+    <h1>Welcome back, {{ current_user.full_name.split()[0] }}</h1>
+    <p>Score a single transaction, review your recorded predictions, and inspect the model evidence behind each decision.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.results') }}">{{ icon('rows-3', 'i-sm') }} View results</a>
+    <a class="btn btn-primary" href="{{ url_for('user.predict') }}">{{ icon('scan-line', 'i-sm') }} Test / predict</a>
+  </div>
+</div>
+
+<div class="kpi-grid" style="margin-bottom:1rem">
+  {{ metric('Your predictions', stats.kpi.total|num, 'stored under your account', 'scan-line') }}
+  {{ metric('Predicted fraud', stats.kpi.fraud|num, 'model output, not confirmed fraud', 'shield-check') }}
+  {{ metric('Predicted legitimate', stats.kpi.legitimate|num, 'below the decision threshold', 'check-circle') }}
+  {{ metric('Review band', stats.kpi.review|num, 'flagged for human review', 'alert-triangle') }}
+</div>
+
+<div class="split-2-1" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head">
+        <div><div class="eyebrow" style="margin-bottom:.2rem">Available models</div><h3 style="margin:0">Completed experiments</h3></div>
+        <span class="badge">{{ models|length }}</span>
+      </div>
+      {% if models %}
+      <div class="card-body">
+        <div class="grid-2">
+          {% for m in models[:4] %}
+          {% set metrics = m.metrics_json or {} %}
+          <a class="card card-pad" href="{{ url_for('user.predict', experiment_id=m.id) }}" style="text-decoration:none;color:inherit;border:1px solid var(--border)">
+            <div class="eyebrow">{{ 'Active' if m.is_active else 'Available' }}</div>
+            <div style="font-weight:600;margin:.25rem 0">{{ m.model_name }}</div>
+            <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:.55rem">{{ scenario_badge(m.scenario) }}{% if m.dataset and m.dataset.is_synthetic %}<span class="badge badge-warning">data</span>{% endif %}</div>
+            <div class="stat-row" style="margin:0"><span class="label">F1</span><span class="value">{{ metrics.get('f1')|pct }}</span></div>
+            <div class="stat-row" style="margin:0"><span class="label">Recall</span><span class="value">{{ metrics.get('recall')|pct }}</span></div>
+            <div class="stat-row" style="margin:0"><span class="label">Threshold</span><span class="value">{{ m.threshold|dec(3) }}</span></div>
+            <span class="small" style="color:var(--primary-2);display:inline-block;margin-top:.55rem">Use this model {{ icon('arrow-right', 'i-sm') }}</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% if models|length > 4 %}<p class="tiny muted" style="margin:.8rem 0 0">Showing 4 of {{ models|length }} completed models. All are available on the prediction page.</p>{% endif %}
+      </div>
+      {% else %}
+      {{ empty_state('No model is available yet', 'An administrator must complete a training run before predictions can be scored.', 'brain-circuit') }}
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Activity</div><h3 style="margin:0">Your recent predictions</h3></div><a class="btn btn-ghost btn-sm" href="{{ url_for('user.results') }}">View all {{ icon('arrow-right', 'i-sm') }}</a></div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Transaction</th><th>Verdict</th><th>Risk</th><th class="num">Probability</th><th>Created</th><th></th></tr></thead>
+          <tbody>
+            {% for p in stats.recent %}
+            <tr>
+              <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+              <td class="small mono">{{ p.transaction_id or '—' }}</td>
+              <td>{{ verdict_badge(p.predicted_label) }}</td>
+              <td>{{ risk_badge(p.risk_level) }}</td>
+              <td class="num">{{ p.probability|pct(2) }}</td>
+              <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+              <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('user.prediction_detail', prediction_id=p.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+            </tr>
+            {% else %}
+            {{ table_empty(7, 'No predictions yet', 'Score your first transaction to build your history.', 'scan-line') }}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    {% if latest %}
+    {% set banner = 'fraud' if latest.predicted_label == 'Fraud' else ('review' if latest.risk_level == 'Review' else 'legitimate') %}
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Latest result</div><h3 style="margin:0">PRD-{{ '%06d'|format(latest.id) }}</h3></div>{{ verdict_badge(latest.predicted_label) }}</div>
+      <div class="card-body">
+        <div class="result-banner {{ banner }}" style="padding:1rem">
+          <div class="tiny" style="text-transform:uppercase;letter-spacing:.08em;opacity:.7">Fraud probability</div>
+          <div class="probability" style="font-size:2rem">{{ latest.probability|pct(2) }}</div>
+          <div class="small">Threshold {{ latest.threshold|pct(1) }} · {{ latest.model_name }}</div>
+        </div>
+        <div class="stat-row"><span class="label">Transaction</span><span class="value small mono">{{ latest.transaction_id or '—' }}</span></div>
+        <div class="stat-row"><span class="label">Risk</span><span class="value">{{ latest.risk_level }}</span></div>
+        <div class="stat-row"><span class="label">Recorded</span><span class="value small">{{ latest.created_at|dt }}</span></div>
+        <div class="form-actions">
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('user.prediction_detail', prediction_id=latest.id) }}">{{ icon('file-text', 'i-sm') }} Detail</a>
+          {% if latest.graph %}
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('user.graph_explorer', prediction_id=latest.id) }}">{{ icon('network', 'i-sm') }} Graph</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">30-day trend</div><h3 style="margin:0">Predictions per day</h3></div></div>
+      <div class="card-body">
+        <div class="chart-wrap short"><canvas id="userTrend" aria-label="Your daily prediction count"></canvas></div>
+        <p class="tiny muted" style="margin-top:.5rem">Only your stored predictions are counted. Days with no activity are omitted rather than filled.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Models used</div><h3 style="margin:0">Your model mix</h3></div></div>
+      <div class="card-body">
+        {% if stats.models %}
+        {% for row in stats.models %}
+        <div class="stat-row"><span class="label">{{ row.model }}</span><span class="value">{{ row.count|num }}</span></div>
+        {% endfor %}
+        {% else %}
+        <p class="small muted">No model has been used under your account yet.</p>
+        {% endif %}
+        <div class="note-box" style="margin-top:.7rem">Personal accuracy is not computed because your predictions have no verified ground-truth labels. Model-level test metrics are available under <a href="{{ url_for('user.performance') }}">View Performance Results</a>.</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var trend = {{ stats.trend|tojson }};
+  if (!trend.length) {
+    var canvas = document.getElementById('userTrend');
+    if (canvas) canvas.parentElement.innerHTML = '<p class="small muted" style="padding:1rem 0">No predictions in the last 30 days.</p>';
+    return;
+  }
+  var colors = FS.chartColors();
+  FS.chart('userTrend', {
+    type: 'bar',
+    data: { labels: trend.map(function (row) { return row.date; }), datasets: [
+      { label: 'Predictions', data: trend.map(function (row) { return row.count; }), backgroundColor: colors.c2, borderRadius: 4, maxBarThickness: 26 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: colors.grid } } } }
+  });
+});
+</script>
+{% endblock %}

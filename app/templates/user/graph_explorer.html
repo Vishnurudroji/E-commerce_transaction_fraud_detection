@@ -1,0 +1,23 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon %}
+{% block title %}Graph evidence PRD-{{ '%06d'|format(prediction.id) }} · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}
+<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span>
+<a href="{{ url_for('user.graphs') }}">View graphs</a><span class="sep">/</span>
+<a href="{{ url_for('user.prediction_detail', prediction_id=prediction.id) }}">PRD-{{ '%06d'|format(prediction.id) }}</a><span class="sep">/</span>
+<span>Explorer</span>
+{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Interactive evidence</div>
+    <h1>Graph explorer</h1>
+    <p>Prediction <span class="mono">PRD-{{ '%06d'|format(prediction.id) }}</span> · {{ prediction.transaction_id or 'no transaction ID' }} · {{ prediction.model_name }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.prediction_detail', prediction_id=prediction.id) }}">{{ icon('file-text', 'i-sm') }} Prediction detail</a>
+    <a class="btn btn-ghost" href="{{ url_for('user.graphs') }}">{{ icon('arrow-left', 'i-sm') }} Back to graphs</a>
+  </div>
+</div>
+{% include 'partials/graph_explorer_body.html' %}
+{% endblock %}

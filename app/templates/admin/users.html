@@ -1,0 +1,161 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, verdict_badge, risk_badge, empty_state, table_empty %}
+{% block title %}View User Data · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>View User Data</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Accounts and activity</div>
+    <h1>User data</h1>
+    <p>Inspect registered accounts, their prediction history, and stored audit events. Status changes require your administrator session.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.history') }}">{{ icon('history', 'i-sm') }} Transaction history</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.user_predictions') }}">{{ icon('scan-search', 'i-sm') }} Predicted results</a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="table-toolbar">
+    <form class="filter-row" method="get" action="{{ url_for('admin.users') }}">
+      <input class="form-control" type="search" name="search" value="{{ request.args.get('search', '') }}" placeholder="Search name or email…" aria-label="Search users">
+      <select class="form-select" name="status" aria-label="Filter by status">
+        <option value="">All statuses</option>
+        <option value="active" {{ 'selected' if request.args.get('status') == 'active' }}>Active</option>
+        <option value="disabled" {{ 'selected' if request.args.get('status') == 'disabled' }}>Disabled</option>
+      </select>
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon('search', 'i-sm') }} Filter</button>
+      {% if request.args.get('search') or request.args.get('status') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.users') }}">Clear</a>{% endif %}
+    </form>
+    <div class="spacer"></div>
+    <span class="badge">{{ users|length }} user{{ '' if users|length == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th class="num">Predictions</th><th>Created</th><th>Last activity</th><th></th></tr></thead>
+      <tbody>
+        {% for u in users %}
+        <tr class="{{ 'current' if selected and selected.id == u.id }}">
+          <td class="small"><strong>{{ u.full_name }}</strong></td>
+          <td class="small mono">{{ u.email }}</td>
+          <td><span class="badge {{ 'badge-primary' if u.is_admin else '' }}">{{ 'Administrator' if u.is_admin else 'Analyst' }}</span></td>
+          <td>{{ status_badge('Active' if u.active else 'Disabled') }}</td>
+          <td class="num">{{ u.predictions.count() }}</td>
+          <td class="small muted">{{ u.created_at|dt('%d %b %Y') }}</td>
+          <td class="small muted">{{ u.last_activity_at|dt('%d %b, %H:%M') if u.last_activity_at else '—' }}</td>
+          <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.users', user_id=u.id) }}">{{ icon('eye', 'i-sm') }} View</a></td>
+        </tr>
+        {% else %}
+        {{ table_empty(8, 'No users match', 'Adjust the search or status filter to see accounts.', 'users') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if selected %}
+<div class="split-2-1" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head">
+        <div><div class="eyebrow" style="margin-bottom:.2rem">Account</div><h3 style="margin:0">{{ selected.full_name }}</h3></div>
+        {{ status_badge('Active' if selected.active else 'Disabled') }}
+      </div>
+      <div class="card-body">
+        <div class="detail-grid">
+          <div>
+            <div class="stat-row"><span class="label">Email</span><span class="value small mono">{{ selected.email }}</span></div>
+            <div class="stat-row"><span class="label">Role</span><span class="value">{{ 'Administrator' if selected.is_admin else 'Analyst' }}</span></div>
+            <div class="stat-row"><span class="label">Registered</span><span class="value small">{{ selected.created_at|dt }}</span></div>
+          </div>
+          <div>
+            <div class="stat-row"><span class="label">Last login</span><span class="value small">{{ selected.last_login_at|dt if selected.last_login_at else '—' }}</span></div>
+            <div class="stat-row"><span class="label">Last activity</span><span class="value small">{{ selected.last_activity_at|dt if selected.last_activity_at else '—' }}</span></div>
+            <div class="stat-row"><span class="label">Predictions</span><span class="value">{{ selected.predictions.count()|num }}</span></div>
+          </div>
+        </div>
+        <div class="form-actions">
+          {% if selected.id != current_user.id %}
+          <form method="post" action="{{ url_for('admin.user_status', user_id=selected.id) }}" data-confirm="Change the account status for {{ selected.full_name }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn {{ 'btn-danger' if selected.active else 'btn-primary' }} btn-sm" type="submit">
+              {{ icon('x-circle' if selected.active else 'user-check', 'i-sm') }} {{ 'Disable account' if selected.active else 'Enable account' }}
+            </button>
+          </form>
+          {% else %}
+          <span class="small muted">This is your own account. Status changes are blocked to prevent lockout.</span>
+          {% endif %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.user_predictions', user_id=selected.id) }}">{{ icon('scan-search', 'i-sm') }} All predictions</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Predictions</div><h3 style="margin:0">Latest records</h3></div><span class="badge">{{ recent_predictions|length }}</span></div>
+      {% if recent_predictions %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Transaction</th><th>Model</th><th>Verdict</th><th>Risk</th><th class="num">Probability</th><th>Created</th><th></th></tr></thead>
+          <tbody>
+            {% for p in recent_predictions %}
+            <tr>
+              <td class="mono small">PRD-{{ '%06d'|format(p.id) }}</td>
+              <td class="small mono">{{ p.transaction_id or '—' }}</td>
+              <td class="small">{{ p.model_name }}</td>
+              <td>{{ verdict_badge(p.predicted_label) }}</td>
+              <td>{{ risk_badge(p.risk_level) }}</td>
+              <td class="num">{{ p.probability|pct(2) }}</td>
+              <td class="small muted">{{ p.created_at|dt('%d %b, %H:%M') }}</td>
+              <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prediction_detail', prediction_id=p.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state" style="padding:2rem 1rem">
+        <div class="icon-box">{{ icon('scan-line') }}</div>
+        <h4>No predictions for this user</h4>
+        <p>The account exists but has not scored a transaction yet.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Audit</div><h3 style="margin:0">Recent activity</h3></div></div>
+    <div class="card-body">
+      {% if user_audit %}
+      <div class="timeline">
+        {% for log in user_audit %}
+        <div class="timeline-item">
+          <div class="timeline-dot">{{ icon('activity', 'i-sm') }}</div>
+          <div class="timeline-body">
+            <div class="timeline-title">{{ log.action }}</div>
+            <div class="timeline-meta">{{ log.entity_type or 'system' }}{% if log.entity_id %} · {{ log.entity_id }}{% endif %} · {{ log.created_at|dt('%d %b, %H:%M') }}</div>
+            {% if log.detail %}<div class="tiny muted">{{ log.detail }}</div>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="small muted">No audit rows are stored for this user.</p>
+      {% endif %}
+      <div class="hr"></div>
+      <a class="btn btn-secondary btn-sm btn-block" href="{{ url_for('admin.history', user_id=selected.id) }}">{{ icon('history', 'i-sm') }} Open full transaction history</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      if (!window.confirm(form.getAttribute('data-confirm'))) event.preventDefault();
+    });
+  });
+});
+</script>
+{% endblock %}

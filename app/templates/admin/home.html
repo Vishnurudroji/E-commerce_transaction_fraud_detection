@@ -1,0 +1,206 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, status_badge, scenario_badge, metric, empty_state, table_empty, demo_notice %}
+{% block title %}Admin Home · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}
+<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Home</span>
+{% endblock %}
+{% block content %}
+{% set k = stats.kpi %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Administrator workspace</div>
+    <h1>Operations overview</h1>
+    <p>Live counts and measured results from the FraudShield database. Nothing on this page is pre-filled when the system is empty.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.upload') }}">{{ icon('upload-cloud', 'i-sm') }} Upload dataset</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.training') }}">{{ icon('brain-circuit', 'i-sm') }} Train model</a>
+  </div>
+</div>
+
+{% if stats.latest_dataset and stats.latest_dataset.is_synthetic %}{{ demo_notice() }}{% endif %}
+
+<div class="kpi-grid">
+  {{ metric('Total transactions', k.total_transactions|num, 'latest dataset · ' ~ (stats.latest_dataset.name if stats.latest_dataset else 'no dataset'), 'database') }}
+  {{ metric('Fraud transactions', k.fraud_transactions|num, 'labelled fraud in latest dataset', 'alert-triangle') }}
+  {{ metric('Detection rate', k.fraud_detection_rate|pct, 'active model recall' if k.fraud_detection_rate is not none else 'no active completed model', 'target') }}
+  {{ metric('Models trained', k.models_trained|num, ('active ' ~ k.active_model) if k.active_model else 'no active model', 'brain-circuit') }}
+</div>
+
+<div class="split-2-1" style="margin-bottom:1rem">
+  <div class="card chart-card">
+    <div class="card-head">
+      <div>
+        <div class="eyebrow" style="margin-bottom:.2rem">Class balance</div>
+        <h3 style="margin:0">Latest dataset composition</h3>
+      </div>
+      {% if stats.latest_dataset %}{{ status_badge(stats.latest_dataset.status) }}{% endif %}
+    </div>
+    <div class="card-body">
+      {% if k.total_transactions %}
+      <div class="chart-wrap short"><canvas id="classChart" aria-label="Class distribution chart"></canvas></div>
+      <div class="legend-row" style="justify-content:center;margin-top:.4rem">
+        <span><span class="legend-sq" style="background:var(--chart-2)"></span>Legitimate {{ k.legitimate_transactions|num }}</span>
+        <span><span class="legend-sq" style="background:var(--chart-5)"></span>Fraud {{ k.fraud_transactions|num }}</span>
+      </div>
+      {% else %}
+      {{ empty_state('No dataset yet', 'Upload a labelled CSV or seed the clearly labelled synthetic demo dataset to populate class balance.', 'database', url_for('admin.upload'), 'Upload dataset') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Active model</div><h3 style="margin:0">{{ k.active_model or 'None selected' }}</h3></div></div>
+    <div class="card-body">
+      {% if k.active_model %}
+      <div class="stat-row"><span class="label">Model</span><span class="value">{{ k.active_model_name }}</span></div>
+      <div class="stat-row"><span class="label">Test accuracy</span><span class="value">{{ k.active_accuracy|pct }}</span></div>
+      <div class="stat-row"><span class="label">Registered analysts</span><span class="value">{{ k.registered_users|num }}</span></div>
+      <div class="stat-row"><span class="label">Predictions stored</span><span class="value">{{ k.predictions|num }}</span></div>
+      <a class="btn btn-secondary btn-sm btn-block" style="margin-top:.8rem" href="{{ url_for('admin.results') }}">Open results</a>
+      {% else %}
+      <p class="small muted">No completed experiment is active. Train a scenario, then activate it from the model registry.</p>
+      <a class="btn btn-primary btn-sm btn-block" href="{{ url_for('admin.training') }}">Start training</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-bottom:1rem">
+  <div class="card chart-card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Measured comparison</div><h3 style="margin:0">Completed experiments</h3></div></div>
+    <div class="card-body">
+      {% if stats.model_comparison %}
+      <div class="chart-wrap"><canvas id="modelChart" aria-label="Model comparison chart"></canvas></div>
+      <div class="legend-row" style="margin-top:.5rem">
+        <span><span class="legend-sq" style="background:var(--chart-1)"></span>Accuracy</span>
+        <span><span class="legend-sq" style="background:var(--chart-2)"></span>Precision</span>
+        <span><span class="legend-sq" style="background:var(--chart-3)"></span>Recall</span>
+        <span><span class="legend-sq" style="background:var(--chart-5)"></span>F1</span>
+      </div>
+      {% else %}
+      {{ empty_state('No completed experiments', 'Model comparison appears only after a training run finishes.', 'chart-no-axes-combined', url_for('admin.training'), 'Go to training') }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="card chart-card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Usage</div><h3 style="margin:0">Predictions, last 7 days</h3></div></div>
+    <div class="card-body">
+      {% if stats.prediction_trend %}
+      <div class="chart-wrap"><canvas id="trendChart" aria-label="Prediction trend chart"></canvas></div>
+      {% else %}
+      {{ empty_state('No predictions recorded', 'The trend uses stored prediction timestamps. It stays empty until analysts run predictions.', 'activity') }}
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="split-2-1">
+  <div class="card table-card">
+    <div class="table-toolbar">
+      <div><div class="eyebrow" style="margin:0">Recent activity</div><strong>Latest experiments</strong></div>
+      <div class="spacer"></div>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.training') }}">All experiments {{ icon('arrow-right', 'i-sm') }}</a>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>ID</th><th>Model</th><th>Scenario</th><th>Status</th><th class="num">Accuracy</th><th class="num">F1</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+          {% for exp in stats.recent_experiments %}
+          {% set m = exp.metrics or {} %}
+          <tr>
+            <td class="mono small">{{ exp.experiment_id }}</td>
+            <td class="strong">{{ exp.model }}</td>
+            <td>{{ scenario_badge(exp.scenario) }}</td>
+            <td>{{ status_badge(exp.status) }}</td>
+            <td class="num">{{ m.get('accuracy')|pct }}</td>
+            <td class="num">{{ m.get('f1')|pct }}</td>
+            <td class="small muted">{{ exp.created_at|dt('%d %b, %H:%M') }}</td>
+            <td class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.results', experiment_id=exp.id) }}">{{ icon('eye', 'i-sm') }}</a></td>
+          </tr>
+          {% else %}
+          {{ table_empty(8, 'No experiments yet', 'Train your first scenario to see measured results here.', 'brain-circuit') }}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Audit</div><h3 style="margin:0">Recent events</h3></div></div>
+    <div class="card-body">
+      <div class="timeline">
+        {% for log in stats.recent_audit[:7] %}
+        <div class="timeline-item">
+          <div class="timeline-dot">{{ icon('activity', 'i-sm') }}</div>
+          <div class="timeline-body">
+            <div class="timeline-title">{{ log.action }}</div>
+            <div class="timeline-meta">{{ log.user }} · {{ log.created_at|dt('%d %b, %H:%M') }}</div>
+            {% if log.detail %}<div class="tiny muted">{{ log.detail[:90] }}</div>{% endif %}
+          </div>
+        </div>
+        {% else %}
+        <p class="small muted">No audit events recorded.</p>
+        {% endfor %}
+      </div>
+      <a class="btn btn-ghost btn-sm btn-block" href="{{ url_for('admin.audit') }}">Open audit trail</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var css = getComputedStyle(document.documentElement);
+  var c1 = css.getPropertyValue('--chart-1').trim();
+  var c2 = css.getPropertyValue('--chart-2').trim();
+  var c3 = css.getPropertyValue('--chart-3').trim();
+  var c5 = css.getPropertyValue('--chart-5').trim();
+
+  {% if stats.kpi.total_transactions %}
+  FS.chart('classChart', {
+    type: 'doughnut',
+    data: {
+      labels: ['Legitimate', 'Fraud'],
+      datasets: [{ data: [{{ stats.kpi.legitimate_transactions }}, {{ stats.kpi.fraud_transactions }}], backgroundColor: [c2, c5], borderWidth: 0, hoverOffset: 4 }]
+    },
+    options: { cutout: '68%', plugins: { legend: { display: false } }, maintainAspectRatio: false }
+  });
+  {% endif %}
+
+  {% if stats.model_comparison %}
+  var rows = {{ stats.model_comparison|tojson }};
+  FS.chart('modelChart', {
+    type: 'bar',
+    data: {
+      labels: rows.map(function (r) { return r.label + ' · ' + r.model; }),
+      datasets: [
+        { label: 'Accuracy', data: rows.map(function (r) { return r.accuracy; }), backgroundColor: c1 },
+        { label: 'Precision', data: rows.map(function (r) { return r.precision; }), backgroundColor: c2 },
+        { label: 'Recall', data: rows.map(function (r) { return r.recall; }), backgroundColor: c3 },
+        { label: 'F1', data: rows.map(function (r) { return r.f1; }), backgroundColor: c5 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true, max: 1, grid: { color: css.getPropertyValue('--grid-line').trim() } }, x: { grid: { display: false }, ticks: { maxRotation: 28, minRotation: 0, font: { size: 10 } } } },
+      plugins: { legend: { display: false } }
+    }
+  });
+  {% endif %}
+
+  {% if stats.prediction_trend %}
+  var trend = {{ stats.prediction_trend|tojson }};
+  FS.chart('trendChart', {
+    type: 'line',
+    data: {
+      labels: trend.map(function (r) { return r.date; }),
+      datasets: [{ label: 'Predictions', data: trend.map(function (r) { return r.count; }), borderColor: c2, backgroundColor: 'rgba(29,91,126,.12)', fill: true, tension: .35, pointRadius: 3 }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: css.getPropertyValue('--grid-line').trim() } }, x: { grid: { display: false } } } }
+  });
+  {% endif %}
+});
+</script>
+{% endblock %}

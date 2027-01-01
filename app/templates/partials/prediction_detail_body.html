@@ -1,0 +1,150 @@
+{# Shared prediction detail body. Expects: prediction, graph_url #}
+{% from 'macros/ui.html' import icon, verdict_badge, risk_badge, scenario_badge %}
+{% set banner = 'fraud' if prediction.predicted_label == 'Fraud' else ('review' if prediction.risk_level == 'Review' else 'legitimate') %}
+{% set explanation = prediction.explanation_json or {} %}
+{% set contributions = explanation.get('contributions', []) %}
+{% set features = prediction.features_json or {} %}
+{% set graph = prediction.graph_json or {} %}
+
+<div class="result-banner {{ banner }}" style="margin-bottom:1rem">
+  <div style="display:flex;flex-wrap:wrap;gap:1.4rem;align-items:flex-end;justify-content:space-between">
+    <div>
+      <div class="eyebrow" style="color:inherit;opacity:.75">Prediction PRD-{{ '%06d'|format(prediction.id) }}</div>
+      <div class="verdict">{{ prediction.predicted_label or 'Unknown' }}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+        {{ risk_badge(prediction.risk_level) }}
+        {{ scenario_badge(prediction.scenario) }}
+        <span class="badge">{{ prediction.source|capitalize }} prediction</span>
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div class="tiny" style="text-transform:uppercase;letter-spacing:.1em;opacity:.7">Fraud probability</div>
+      <div class="probability">{{ prediction.probability|pct(2) }}</div>
+      <div class="small">Decision threshold {{ prediction.threshold|pct(1) }}</div>
+    </div>
+  </div>
+  <div class="progress" style="margin-top:1rem;background:rgba(255,255,255,.5)">
+    <span style="width: {{ ((prediction.probability or 0) * 100)|round(2) }}%; background: currentColor"></span>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head">
+        <div><div class="eyebrow" style="margin-bottom:.2rem">Prediction record</div><h3 style="margin:0">Transaction and model context</h3></div>
+      </div>
+      <div class="card-body">
+        <div class="stat-row"><span class="label">Transaction ID</span><span class="value mono small">{{ prediction.transaction_id or 'Not supplied' }}</span></div>
+        <div class="stat-row"><span class="label">Model</span><span class="value">{{ prediction.model_name or '—' }}</span></div>
+        <div class="stat-row"><span class="label">Model version</span><span class="value mono small">{{ prediction.model_version or '—' }}</span></div>
+        <div class="stat-row"><span class="label">Experiment</span><span class="value mono small">{{ 'EXP-%05d'|format(prediction.experiment_id) if prediction.experiment_id else '—' }}</span></div>
+        <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ prediction.threshold|dec(4) if prediction.threshold is not none else '—' }}</span></div>
+        <div class="stat-row"><span class="label">Scoring latency</span><span class="value">{{ prediction.latency_ms|dec(2) if prediction.latency_ms is not none else '—' }} ms</span></div>
+        <div class="stat-row"><span class="label">Recorded</span><span class="value small">{{ prediction.created_at|dt }}</span></div>
+        <div class="stat-row"><span class="label">Analyst</span><span class="value small">{{ prediction.user.full_name if prediction.user else '—' }}</span></div>
+        {% if graph %}
+        <div class="stat-row"><span class="label">Graph stored</span><span class="value small">{{ graph.statistics.nodes if graph.statistics else (graph.nodes|length) }} nodes · {{ graph.statistics.edges if graph.statistics else (graph.edges|length) }} edges</span></div>
+        {% endif %}
+        <div class="form-actions">
+          {% if graph and graph_url %}<a class="btn btn-primary btn-sm" href="{{ graph_url }}">{{ icon('network', 'i-sm') }} Open graph explorer</a>{% endif %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('user.predict', experiment_id=prediction.experiment_id) if not current_user.is_admin else url_for('admin.training', experiment_id=prediction.experiment_id) }}">{{ icon('scan-line', 'i-sm') }} {{ 'Run another prediction' if not current_user.is_admin else 'View experiment' }}</a>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.user_predictions') if current_user.is_admin else url_for('user.results') }}">{{ icon('rows-3', 'i-sm') }} All predictions</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="eyebrow" style="margin-bottom:.2rem">Explanation</div>
+          <h3 style="margin:0">{{ explanation.get('method_label', 'No explanation stored') }}</h3>
+        </div>
+        {% if explanation.get('method') %}<span class="badge badge-info">{{ explanation.get('method') }}</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if explanation.get('note') %}<div class="note-box" style="margin-bottom:.9rem">{{ explanation.get('note') }}</div>{% endif %}
+        {% if contributions %}
+        {% set ns = namespace(max=0.000001) %}
+        {% for item in contributions %}{% set ns.max = [ns.max, item.get('contribution', 0)|abs]|max %}{% endfor %}
+        <div class="meter-list">
+          {% for item in contributions %}
+          <div class="meter-row">
+            <span class="mono tiny" title="{{ item.get('feature') }}">{{ item.get('feature') }}</span>
+            <span class="small text-right {{ 'muted' if (item.get('contribution', 0) or 0) < 0 }}">{{ '+' if (item.get('contribution', 0) or 0) >= 0 }}{{ item.get('contribution', 0)|dec(4) }}</span>
+            <div class="progress" title="{{ item.get('direction', '') }}">
+              <span style="width: {{ (((item.get('contribution', 0)|abs) / ns.max) * 100)|round(1) }}%; background: {{ 'var(--danger)' if (item.get('contribution', 0) or 0) >= 0 else 'var(--mid)' }}"></span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="legend-row" style="margin-top:.6rem">
+          <span><span class="legend-sq" style="background:var(--danger)"></span>Increases fraud risk</span>
+          <span><span class="legend-sq" style="background:var(--mid)"></span>Decreases fraud risk</span>
+        </div>
+        {% else %}
+        <p class="small muted">No per-feature contributions were stored with this prediction. Open the record from a fresh prediction to generate them.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Stored input</div><h3 style="margin:0">Engineered transaction features</h3></div></div>
+      <div class="card-body">
+        {% if features %}
+        <div class="table-wrap pre-scroll">
+          <table class="data-table" style="min-width:520px">
+            <thead><tr><th>Feature</th><th>Value</th></tr></thead>
+            <tbody>
+              {% for key, value in features.items() %}
+              <tr><td class="mono small">{{ key }}</td><td class="small">{{ value if value is not none else '—' }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="small muted">The stored feature vector is unavailable for this record.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Decision</div><h3 style="margin:0">How to read this result</h3></div></div>
+      <div class="card-body">
+        <p class="small muted">The verdict compares the model probability with the frozen decision threshold. It is decision support, not proof of fraud, and should be reviewed alongside operational evidence.</p>
+        <div class="stat-row"><span class="label">Probability</span><span class="value">{{ prediction.probability|pct(2) }}</span></div>
+        <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ prediction.threshold|pct(2) }}</span></div>
+        <div class="stat-row"><span class="label">Verdict</span><span class="value">{{ prediction.predicted_label }}</span></div>
+        <div class="stat-row"><span class="label">Risk band</span><span class="value">{{ prediction.risk_level }}</span></div>
+        {% if not current_user.is_admin %}
+        <div class="note-box" style="margin-top:.8rem">Your personal prediction accuracy is not calculated because these records do not carry verified ground-truth labels. Model-level test metrics are shown on <a href="{{ url_for('user.performance') }}">View Performance Results</a>.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if graph %}
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Graph evidence</div><h3 style="margin:0">Neighbourhood summary</h3></div></div>
+      <div class="card-body">
+        <div class="stat-row"><span class="label">Nodes</span><span class="value">{{ graph.statistics.nodes if graph.statistics else (graph.nodes|length) }}</span></div>
+        <div class="stat-row"><span class="label">Edges</span><span class="value">{{ graph.statistics.edges if graph.statistics else (graph.edges|length) }}</span></div>
+        {% if graph.statistics %}
+        <div class="stat-row"><span class="label">Transaction nodes</span><span class="value">{{ graph.statistics.transaction_nodes }}</span></div>
+        <div class="stat-row"><span class="label">Entity nodes</span><span class="value">{{ graph.statistics.entity_nodes }}</span></div>
+        <div class="stat-row"><span class="label">Hops</span><span class="value">{{ graph.statistics.hops }}</span></div>
+        {% endif %}
+        {% set entities = explanation.get('graph_evidence', {}).get('entities', {}) %}
+        {% if entities %}
+        <div class="eyebrow" style="margin-top:.8rem">Shared entities</div>
+        {% for kind, values in entities.items() %}
+        <div class="tiny" style="margin-top:.35rem"><strong>{{ kind }}</strong>: {{ values|join(', ') }}</div>
+        {% endfor %}
+        {% endif %}
+        <p class="tiny muted" style="margin-top:.8rem">Graph neighbourhoods are associative evidence drawn from the stored dataset graph. They are not proof of coordinated fraud.</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>

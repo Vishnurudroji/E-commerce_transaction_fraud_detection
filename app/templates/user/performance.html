@@ -1,0 +1,167 @@
+{% extends 'layouts/app.html' %}
+{% from 'macros/ui.html' import icon, metric, status_badge, scenario_badge, empty_state, table_empty %}
+{% block title %}View Performance Results · {{ app_name }}{% endblock %}
+{% block breadcrumbs %}<a href="{{ url_for('user.home') }}">Analyst</a><span class="sep">/</span><span>Performance</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="eyebrow">Measured, not estimated</div>
+    <h1>Performance results</h1>
+    <p>Your personal prediction activity is shown separately from model-level evaluation. Personal accuracy is deliberately not invented.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('user.results') }}">{{ icon('rows-3', 'i-sm') }} Your results</a>
+    <a class="btn btn-primary" href="{{ url_for('user.predict') }}">{{ icon('scan-line', 'i-sm') }} New prediction</a>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  {{ icon('info', 'i-sm') }}
+  <div><strong>Why there is no personal accuracy score.</strong> Predictions stored for an analyst do not have verified ground-truth labels attached. Reporting an accuracy would require inventing outcomes. The model's held-out test metrics are shown separately below.</div>
+</div>
+
+<div class="kpi-grid" style="margin-bottom:1rem">
+  {{ metric('Your predictions', stats.kpi.total|num, 'stored under your account', 'scan-line') }}
+  {{ metric('Predicted fraud', stats.kpi.fraud|num, 'model output only', 'shield-check') }}
+  {{ metric('Predicted legitimate', stats.kpi.legitimate|num, 'below threshold', 'check-circle') }}
+  {{ metric('Review band', stats.kpi.review|num, 'needs human review', 'alert-triangle') }}
+</div>
+
+<div class="split-2-1" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Active model</div><h3 style="margin:0">{{ 'Model-level test performance' if active else 'No active model' }}</h3></div>{% if active %}{{ status_badge(active.status) }}{% endif %}</div>
+      {% if active %}
+      {% set m = active.metrics_json or {} %}
+      <div class="card-body">
+        <div style="display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.8rem">{{ scenario_badge(active.scenario) }}<span class="badge">{{ active.model_name }}</span><span class="badge">{{ active.model_version or 'unversioned' }}</span>{% if active.dataset and active.dataset.is_synthetic %}<span class="badge badge-warning">Synthetic training data</span>{% endif %}</div>
+        <div class="grid-2">
+          <div>
+            <div class="stat-row"><span class="label">Accuracy</span><span class="value">{{ m.get('accuracy')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Precision</span><span class="value">{{ m.get('precision')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Recall</span><span class="value">{{ m.get('recall')|pct }}</span></div>
+            <div class="stat-row"><span class="label">F1</span><span class="value">{{ m.get('f1')|pct }}</span></div>
+          </div>
+          <div>
+            <div class="stat-row"><span class="label">ROC-AUC</span><span class="value">{{ m.get('roc_auc')|pct }}</span></div>
+            <div class="stat-row"><span class="label">PR-AUC</span><span class="value">{{ m.get('pr_auc')|pct }}</span></div>
+            <div class="stat-row"><span class="label">Threshold</span><span class="value">{{ active.threshold|dec(4) }}</span></div>
+            <div class="stat-row"><span class="label">Evaluation split</span><span class="value small">{{ m.get('evaluation_type', 'test') }}</span></div>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:1rem">
+          <div>
+            <div class="chart-wrap short"><canvas id="perfRoc" aria-label="Active model ROC curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-2)"></span>ROC-AUC {{ m.get('roc_auc')|pct }}</span></div>
+          </div>
+          <div>
+            <div class="chart-wrap short"><canvas id="perfPr" aria-label="Active model precision recall curve"></canvas></div>
+            <div class="legend-row" style="justify-content:center"><span><span class="legend-sq" style="background:var(--chart-5)"></span>PR-AUC {{ m.get('pr_auc')|pct }}</span></div>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="card-body">{{ empty_state('No active model', 'An administrator can activate a completed model. Until then, any completed model is still available for prediction.', 'layers') }}</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Confusion matrix</div><h3 style="margin:0">Active model on its test split</h3></div></div>
+      <div class="card-body">
+        {% if active %}
+        {% set cm = active.confusion_matrix_json or {} %}
+        {% if cm.get('matrix') %}
+        <div class="cm-grid" style="grid-template-columns:90px 1fr 1fr">
+          <div class="cm-corner">actual ↓<br>predicted →</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-axis">Legitimate</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][0]|num }}</span>true negative</div>
+          <div class="cm-cell fp"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[0][1]|num }}</span>false positive</div>
+          <div class="cm-axis">Fraud</div>
+          <div class="cm-cell miss"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][0]|num }}</span>false negative</div>
+          <div class="cm-cell hit"><span class="v">{{ cm.get('matrix', [[0,0],[0,0]])[1][1]|num }}</span>true positive</div>
+        </div>
+        <p class="tiny muted" style="margin-top:.7rem">These counts come from the model's held-out evaluation, not from your personal predictions.</p>
+        {% else %}
+        <p class="small muted">No confusion matrix is stored for the active model.</p>
+        {% endif %}
+        {% else %}
+        <p class="small muted">Activate a completed model to see its test confusion matrix.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Your mix</div><h3 style="margin:0">Predictions by model</h3></div></div>
+      <div class="card-body">
+        <div class="chart-wrap short"><canvas id="perfModels" aria-label="Your predictions by model"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><div class="eyebrow" style="margin-bottom:.2rem">Reading the numbers</div><h3 style="margin:0">Honest interpretation</h3></div></div>
+      <div class="card-body">
+        <ul class="small muted" style="padding-left:1.1rem;line-height:1.55;margin:0">
+          <li>Precision answers: of the transactions flagged as fraud, how many really were fraud in the test set?</li>
+          <li>Recall answers: of all fraud in the test set, how many were caught?</li>
+          <li>F1 balances the two; ROC-AUC and PR-AUC describe ranking across thresholds.</li>
+          <li>The decision threshold was chosen on validation data and frozen before test scoring.</li>
+          {% if active and active.dataset and active.dataset.is_synthetic %}<li>The active model was trained on deterministic data, so its metrics describe that sample only.</li>{% endif %}
+          <li>Model output is decision support, not proof of fraud.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if active %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.FS || !window.Chart) return;
+  var colors = FS.chartColors();
+  var roc = {{ (active.roc_json or {})|tojson }};
+  var pr = {{ (active.pr_json or {})|tojson }};
+  var models = {{ stats.models|tojson }};
+
+  if (roc.x && roc.x.length) {
+    FS.chart('perfRoc', {
+      type: 'line',
+      data: { labels: roc.x.map(function (v) { return Number(v).toFixed(2); }), datasets: [
+        { label: 'ROC', data: roc.y, borderColor: colors.c2, backgroundColor: 'rgba(29,91,126,.12)', fill: true, pointRadius: 0, borderWidth: 2, tension: .25 },
+        { label: 'Chance', data: roc.x, borderColor: colors.muted, borderDash: [4, 4], pointRadius: 0, borderWidth: 1 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'False positive rate' }, grid: { display: false } }, y: { title: { display: true, text: 'True positive rate' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+  if (pr.recall && pr.recall.length) {
+    FS.chart('perfPr', {
+      type: 'line',
+      data: { labels: pr.recall.map(function (v) { return Number(v).toFixed(2); }), datasets: [
+        { label: 'Precision', data: pr.precision, borderColor: colors.c5, backgroundColor: 'rgba(163,40,60,.12)', fill: true, pointRadius: 0, borderWidth: 2, tension: .25 }
+      ]},
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'Recall' }, grid: { display: false } }, y: { title: { display: true, text: 'Precision' }, min: 0, max: 1, grid: { color: colors.grid } } } }
+    });
+  }
+  if (models && models.length) {
+    FS.chart('perfModels', {
+      type: 'doughnut',
+      data: { labels: models.map(function (row) { return row.model; }), datasets: [{
+        data: models.map(function (row) { return row.count; }),
+        backgroundColor: [colors.c1, colors.c2, colors.c3, colors.c4, colors.c5],
+        borderWidth: 2,
+        borderColor: colors.surface
+      }]},
+      options: { responsive: true, maintainAspectRatio: false, cutout: '58%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } } }
+    });
+  } else {
+    var canvas = document.getElementById('perfModels');
+    if (canvas) canvas.parentElement.innerHTML = '<p class="small muted" style="padding:1rem 0">You have not used a model yet.</p>';
+  }
+});
+</script>
+{% endif %}
+{% endblock %}
