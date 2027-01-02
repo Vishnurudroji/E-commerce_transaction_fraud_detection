@@ -165,8 +165,10 @@ def import_results(root: Path, user):
     fingerprint = hashlib.sha256(raw + b"\0" + scores_raw).hexdigest()
     prior = db.session.get(IEEEImport, fingerprint)
     if prior:
+        _archive(root, fingerprint, raw + b"\0" + scores_raw)
         return prior.experiment_ids, False
     reports, source, total, fraud = _validate(root, folder, raw, scores_raw)
+    _archive(root, fingerprint, raw + b"\0" + scores_raw)
     ids = []
     try:
         batch = IEEEImport(fingerprint=fingerprint, experiment_ids=[])
@@ -274,3 +276,46 @@ def import_results(root: Path, user):
     except Exception:
         db.session.rollback()
         raise
+
+
+def _archive(root, fingerprint, payload):
+    """Preserve the exact verified CSV pair across later training runs."""
+    from tempfile import NamedTemporaryFile
+    directory = root / "instance" / "ieee_scores"
+    directory.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=directory, delete=False) as f:
+        f.write(payload)
+    Path(f.name).replace(directory / fingerprint)
+
+
+def lookup_scores(root, reports, transaction):
+    import csv
+    fingerprint = reports[0].config_json["import_sha256"]
+    if len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
+        raise ValueError("Invalid report fingerprint.")
+    path = root / "instance" / "ieee_scores" / fingerprint
+    if path.exists():
+        payload = path.read_bytes()
+    else:
+        # Reports imported before score archival was introduced.
+        folder = root / "ieee_results"
+        payload = (folder / "metrics.csv").read_bytes() + b"\0" + (folder / "scores.csv").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != fingerprint:
+        raise ValueError("Different IEEE training run.")
+    if not path.exists():
+        _archive(root, fingerprint, payload)
+    scores = io.BytesIO(payload.split(b"\0", 1)[1])
+    names = {scenario: name for name, (scenario, _) in MODELS.items()}
+    with io.TextIOWrapper(scores, encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            if row["TransactionID"] != transaction:
+                continue
+            results = []
+            for report in reports:
+                name = names[report.scenario]
+                value = float(row[name])
+                if name == "GraphSAGE":
+                    value = float(np.float32(value))
+                results.append((report, value, value >= report.threshold))
+            return results
+    return []

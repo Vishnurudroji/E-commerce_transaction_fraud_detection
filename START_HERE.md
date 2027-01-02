@@ -54,3 +54,9 @@ Use the same Flask environment and database you normally use for your experiment
 2. Sign in as an administrator. Under View Results or IEEE-CIS comparison, click **Import Trained Experiments** once. Do not run training at the same time.
 3. The application checks IDs and labels against the chronological test split, recomputes metrics and curves from scores, and stores three balanced experiment reports. The optional precision-target policy stays in each report. Validation metrics are supplied by the export. Older CSV files lack exact custom settings, so their protocol defaults are labelled. Updated training exports include run configuration.
 4. Repeating an import of identical files reopens the saved records. IDs are allocated by your database. A mismatch cancels the whole batch. Report imports cannot replace your active model or run live predictions. No model weights or CSV files are uploaded to GitHub during import.
+
+## Check an imported experiment as a user
+
+Open **Test / Predict Data → Compare a test transaction**. Select the group containing your experiment IDs, enter a TransactionID from that run's scores.csv (for example 3488959), and click **Compare saved scores**. Each decision uses the original balanced threshold. Use the separate live model form for new purchases.
+
+The server archives verified exports under instance/ieee_scores at import. For older imports, look up an ID before retraining so the server can archive the matching files. If the original CSVs have already been overwritten, restore the matching pair from a backup. The app checks the fingerprint and refuses to substitute another run.

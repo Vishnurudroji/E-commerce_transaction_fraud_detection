@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from datetime import datetime
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
@@ -43,6 +44,28 @@ def home():
 @user_bp.route("/predict")
 @login_required
 def predict():
+    from .ieee_import import lookup_scores
+    reports = Experiment.query.filter_by(status="Completed", artifact_path=None).order_by(Experiment.id.desc()).all()
+    groups = {}
+    for report in reports:
+        config = report.config_json or {}
+        if config.get("source") == "train_ieee.py" and config.get("import_sha256"):
+            groups.setdefault(config["import_sha256"], []).insert(0, report)
+    batches = list(groups.values())
+    batch_id = request.args.get("batch", type=int)
+    batch = next((g for g in batches if g[0].id == batch_id), None) if batch_id else next(iter(batches), None)
+    transaction = request.args.get("transaction", "").strip()
+    scores, error = [], None
+    if "transaction" in request.args:
+        if not batch or not transaction.isascii() or not transaction.isdecimal() or len(transaction) > 12:
+            error = "Choose an available comparison and enter a numeric test transaction ID."
+        else:
+            try:
+                scores = lookup_scores(Path(__file__).resolve().parents[1], batch, transaction)
+                if not scores:
+                    error = "Transaction ID not found in this test split."
+            except (OSError, ValueError, KeyError):
+                error = "Matching scores unavailable. Ask an administrator to restore this run’s metrics.csv and scores.csv in ieee_results."
     models = _available_models()
     selected = None
     if request.args.get("experiment_id"):
@@ -53,6 +76,7 @@ def predict():
     return render_template(
         "user/predict.html",
         models=models,
+        batches=batches, batch=batch, transaction=transaction, scores=scores, lookup_error=error,
         selected=selected,
         input_metadata=schema.get("input_metadata", {}),
         hints=INPUT_HINTS,

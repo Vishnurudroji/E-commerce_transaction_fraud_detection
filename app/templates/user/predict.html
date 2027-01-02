@@ -15,6 +15,40 @@
   </div>
 </div>
 
+{% if batches %}
+<section class="card card-pad" style="margin-bottom:1rem">
+  <div class="eyebrow">IEEE-CIS · Saved test scores</div>
+  <h2>Compare a test transaction</h2>
+  <p>These experiments support lookup by test ID only. Use the live model form below for new purchases.</p>
+  <form method="get" class="filter-row">
+    <label>Experiment group
+      <select name="batch" class="form-select">
+      {% for group in batches %}
+        <option value="{{ group[0].id }}" {% if group == batch %}selected{% endif %}>
+        {% for e in group %}EXP-{{ '%05d'|format(e.id) }} · {{ e.scenario|title }} {{ e.model_name }}{{ ' / ' if not loop.last }}{% endfor %}
+        </option>
+      {% endfor %}
+      </select>
+    </label>
+    <label>Test transaction ID
+      <input class="form-control" name="transaction" value="{{ transaction or '3488959' }}" required pattern="[0-9]+" maxlength="12">
+    </label>
+    <button class="btn btn-primary" type="submit">Compare saved scores</button>
+  </form>
+  {% if lookup_error %}<p role="alert">{{ lookup_error }}</p>{% endif %}
+  {% if scores %}
+  <div style="overflow:auto"><table class="table">
+    <caption>Saved decisions for transaction {{ transaction }}</caption>
+    <thead><tr><th>Experiment</th><th>Model</th><th>Score</th><th>Threshold</th><th>Decision</th></tr></thead>
+    <tbody>{% for e, score, flagged in scores %}
+    <tr><td>EXP-{{ '%05d'|format(e.id) }}</td><td>{{ e.scenario|title }} · {{ e.model_name }}</td>
+    <td>{{ '%.6f'|format(score) }}</td><td>{{ '%.6f'|format(e.threshold) }}</td><td>{{ 'Flagged for review' if flagged else 'Not flagged' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+<h2>Score a new transaction</h2>
+{% endif %}
 {% if not models %}
 <div class="card">{{ empty_state('No completed model', 'An administrator must finish training before you can score transactions.', 'brain-circuit') }}</div>
 {% else %}

@@ -93,3 +93,36 @@ def test_invalid_scores_and_rollback(tmp_path, app, monkeypatch):
             ieee_import.import_results(tmp_path, user)
         assert Experiment.query.count() == count
         assert IEEEImport.query.count() == 0
+
+
+def test_user_lookup_archived_scores(app, user_client, tmp_path, monkeypatch):
+    from app import user, ieee_import
+    from models import User
+    import shutil
+    if not Path("ieee_results/metrics.csv").exists():
+        pytest.skip("Local exports required")
+    for folder in ("data", "ieee_results"):
+        (tmp_path / folder).mkdir()
+    for name in ("metrics.csv", "scores.csv"):
+        shutil.copy(Path("ieee_results") / name, tmp_path / "ieee_results")
+    shutil.copy("data/IEEE_clean.zip", tmp_path / "data")
+    monkeypatch.setattr(user, "__file__", str(tmp_path / "app/user.py"))
+    with app.app_context():
+        ids, _ = ieee_import.import_results(tmp_path, User.query.filter_by(role="admin").first())
+    url = "/project-6/fraudshield/user/predict?transaction="
+    import csv
+    with (tmp_path / "ieee_results/scores.csv").open() as stream:
+        first = next(csv.DictReader(stream))
+    expected = f"{float(first['GraphSAGE']):.6f}"
+    archive = next((tmp_path / "instance/ieee_scores").iterdir())
+    archive.unlink()
+    assert expected in user_client.get(url + first["TransactionID"]).get_data(as_text=True)
+    (tmp_path / "ieee_results/scores.csv").write_text("different run")
+    html = user_client.get(url + first["TransactionID"]).get_data(as_text=True)
+    assert expected in html and "Saved decisions" in html
+    for pk in ids:
+        assert f"EXP-{pk:05d}" in html
+    assert b"not found" in user_client.get(url + "1").data
+    for path in (tmp_path / "instance/ieee_scores").iterdir():
+        path.unlink()
+    assert b"Matching scores unavailable" in user_client.get(url + first["TransactionID"]).data
