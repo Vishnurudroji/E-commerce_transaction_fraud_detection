@@ -378,3 +378,35 @@ def load_experiment_bundle(artifact_path: str, meta_path: str) -> dict[str, Any]
         model, config = load_gnn_model(artifact_path, in_dim=meta["graph_schema"]["node_feature_dim"], with_head=True)
         bundle.update({"gnn_model": model, "gnn_config": config})
     return bundle
+
+
+def score_saved_split(processed_path, preprocessing_path, artifact_path, split):
+    """Replay training's feature and graph context, scoring only requested rows."""
+    frame, _, X, y, splits = _load_frames(processed_path, preprocessing_path)
+    mask = splits == split
+    if split not in {"train", "validation", "test"} or not mask.any():
+        raise ValueError("Requested split is invalid or empty.")
+    saved = load_experiment_bundle(artifact_path, str(Path(artifact_path).with_name("meta.json")))
+    if saved["kind"] == "tabular":
+        return y[mask], predict_probability(saved["model"], X[mask])
+
+    schema = saved["meta"]["graph_schema"]
+    knn = schema["knn"]
+    config = dict(seed=schema["seed"], embedding_dim=schema["embedding_dim"],
+                  knn_edges=knn["enabled"], knn_neighbors=knn["k"],
+                  neighbor_pca_dim=knn["pca_dim"])
+    # The original model is transductive. Labels aren't needed for inference.
+    graph = build_graph(frame, X, np.zeros_like(y), splits, config)
+    for key in ("transaction_nodes", "entity_nodes", "edge_count", "node_feature_dim"):
+        if graph.entity_schema[key] != schema[key]:
+            raise ValueError(f"Rebuilt graph differs from training ({key}). Check preprocessing files.")
+    del frame
+    probs, embeddings = predict_bundle(saved["gnn_model"], graph, with_head=True)
+    del graph
+    if saved["kind"] == "gnn":
+        return y[mask], probs[mask]
+    reduced = saved["pca"].transform(embeddings)
+    parts = [X[mask], reduced[mask].astype(np.float32)]
+    if saved["fusion"]["include_gnn_probability"]:
+        parts.append(probs[mask].reshape(-1, 1).astype(np.float32))
+    return y[mask], predict_probability(saved["classifier"], np.hstack(parts))

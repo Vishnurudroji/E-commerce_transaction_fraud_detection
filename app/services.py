@@ -1,7 +1,6 @@
 """Service layer for uploads, background jobs, analytics and graphs."""
 from __future__ import annotations
 
-import json
 import os
 import threading
 import traceback
@@ -10,8 +9,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import joblib
-import numpy as np
 import pandas as pd
 from flask import current_app
 from werkzeug.utils import secure_filename
@@ -30,10 +27,8 @@ from models import (
 )
 from .ml.classifiers import MODEL_NAMES
 from .ml.evaluation import evaluate_predictions, optimize_threshold
-from .ml.graph_builder import build_graph
-from .ml.gnn import load_gnn_model, predict_bundle
-from .ml.pipeline import run_training
-from .ml.preprocessing import FeaturePipeline, prepare_processed_frame
+from .ml.pipeline import run_training, score_saved_split
+from .ml.preprocessing import prepare_processed_frame
 from .ml.schema import class_distribution, detect_schema, validate_dataframe
 
 
@@ -382,52 +377,15 @@ def _evaluation_worker(app, evaluation_id: int) -> None:
             preprocessing = experiment.preprocessing
             if not preprocessing or not preprocessing.processed_path or not preprocessing.artifact_path:
                 raise ValueError("The selected experiment has no preprocessing artifacts.")
-            frame = pd.read_csv(preprocessing.processed_path)
-            split = run.split if run.split in {"train", "validation", "test"} else "test"
-            mask = frame["__split"].astype(str) == split
-            if not mask.any():
-                mask = frame["__split"].astype(str) == "validation"
-                split = "validation"
-            subset = frame.loc[mask].reset_index(drop=True)
-            if subset.empty:
-                raise ValueError("The selected split has no rows.")
-            pipeline = FeaturePipeline.load(preprocessing.artifact_path)
-            X = pipeline.transform(subset)
-            y = subset["__target"].astype(int).to_numpy()
-            meta_path = Path(experiment.artifact_path).parent / "meta.json"
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            split = run.split
             started = __import__("time").perf_counter()
-            if meta["kind"] == "tabular":
-                model = joblib.load(experiment.artifact_path)
-                probs = model.predict_proba(X)[:, 1]
-            elif meta["kind"] == "gnn":
-                bundle = build_graph(subset, X, y, np.array([split] * len(subset)), meta.get("graph_schema", {}))
-                model, _ = load_gnn_model(
-                    Path(experiment.artifact_path).parent / "gnn.pt",
-                    in_dim=bundle.node_features.shape[1],
-                    with_head=True,
-                )
-                probs, _ = predict_bundle(model, bundle, with_head=True)
-            else:
-                payload = joblib.load(experiment.artifact_path)
-                classifier = payload["classifier"]
-                pca = payload["pca"]
-                fusion = payload["fusion"]
-                bundle = build_graph(subset, X, y, np.array([split] * len(subset)), meta.get("graph_schema", {}))
-                gnn_model, _ = load_gnn_model(
-                    Path(experiment.artifact_path).parent / "gnn.pt",
-                    in_dim=bundle.node_features.shape[1],
-                    with_head=True,
-                )
-                gnn_probs, embeddings = predict_bundle(gnn_model, bundle, with_head=True)
-                reduced = pca.transform(embeddings)
-                parts = [X, reduced.astype(np.float32)]
-                if fusion.get("include_gnn_probability"):
-                    parts.append(gnn_probs.reshape(-1, 1).astype(np.float32))
-                fused = np.hstack(parts)
-                probs = classifier.predict_proba(fused)[:, 1]
+            y, probs = score_saved_split(
+                preprocessing.processed_path, preprocessing.artifact_path, experiment.artifact_path, split
+            )
             duration = __import__("time").perf_counter() - started
-            threshold = float(experiment.threshold or 0.5)
+            if experiment.threshold is None:
+                raise ValueError("Missing frozen threshold.")
+            threshold = float(experiment.threshold)
             evaluation = evaluate_predictions(y, probs, threshold)
             run.metrics_json = evaluation["metrics"]
             run.classification_report_json = evaluation["classification_report"]
