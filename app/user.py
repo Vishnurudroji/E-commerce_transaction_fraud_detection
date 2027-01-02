@@ -41,9 +41,10 @@ def home():
     return render_template("user/home.html", stats=stats, models=models, latest=latest)
 
 
-@user_bp.route("/predict")
+@user_bp.route("/predict", methods=["GET", "POST"])
 @login_required
 def predict():
+    import ieee_live
     from .ieee_import import lookup_scores
     reports = Experiment.query.filter_by(status="Completed", artifact_path=None).order_by(Experiment.id.desc()).all()
     groups = {}
@@ -52,8 +53,33 @@ def predict():
         if config.get("source") == "train_ieee.py" and config.get("import_sha256"):
             groups.setdefault(config["import_sha256"], []).insert(0, report)
     batches = list(groups.values())
-    batch_id = request.args.get("batch", type=int)
+    batch_id = (request.form if request.method == "POST" else request.args).get("batch", type=int)
     batch = next((g for g in batches if g[0].id == batch_id), None) if batch_id else next(iter(batches), None)
+    live_rows, live_error, neighbor_count = [], None, 0
+    if request.method == "POST":
+        from .admin import _ieee_lock
+        if not _ieee_lock.acquire(blocking=False):
+            live_error = "IEEE scoring is busy. Try again shortly."
+        else:
+            try:
+                from . import admin
+                if admin._ieee_job and admin._ieee_job.poll() is None:
+                    raise ValueError("Wait for IEEE training to finish.")
+                if not batch or len(batch) != 3:
+                    raise ValueError("Import all three IEEE reports first.")
+                purchase = ieee_live.parse_purchase(request.form)
+                live_rows, neighbor_count = _score_ieee(batch, purchase)
+            except FileNotFoundError:
+                live_error = "Missing model files. Ask the administrator to restore ieee_results/encoder.pt, Tabular.txt, Hybrid.txt, metrics.csv, scores.csv and data/IEEE_clean.zip or train all three models."
+            except ValueError as exc:
+                db.session.rollback()
+                live_error = str(exc)
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception("IEEE scoring failed")
+                live_error = "Scoring failed. Check the server log, model files and installed dependencies."
+            finally:
+                _ieee_lock.release()
     transaction = request.args.get("transaction", "").strip()
     scores, error = [], None
     if "transaction" in request.args:
@@ -76,6 +102,10 @@ def predict():
     return render_template(
         "user/predict.html",
         models=models,
+        live_rows=live_rows, live_error=live_error, neighbor_count=neighbor_count,
+        extra_fields=[c for c in ieee_live.CATEGORIES if c not in
+                      ("card1","addr1","P_emaildomain","card4","card6","DeviceType","DeviceInfo")]
+                      + ieee_live.COUNTS + ieee_live.OPTIONAL,
         batches=batches, batch=batch, transaction=transaction, scores=scores, lookup_error=error,
         selected=selected,
         input_metadata=schema.get("input_metadata", {}),
@@ -160,3 +190,35 @@ def prediction_detail(prediction_id: int):
 def graph_explorer(prediction_id: int):
     prediction = _own_prediction(prediction_id)
     return render_template("user/graph_explorer.html", prediction=prediction)
+
+def _score_ieee(batch, purchase):
+    import time
+    import uuid
+    from ieee_live import score
+    from .ieee_import import MODELS
+
+    started = time.perf_counter()
+    values, count = score(Path(__file__).resolve().parents[1],
+                          batch[0].config_json["import_sha256"], purchase)
+    elapsed = (time.perf_counter() - started) * 1000
+    names = {scenario: key for key, (scenario, _) in MODELS.items()}
+    tid = "IEEE-" + uuid.uuid4().hex[:16]
+    rows = []
+    for exp in batch:
+        value = values[names[exp.scenario]]
+        flagged = value >= exp.threshold
+        row = Prediction(
+            user_id=current_user.id, transaction_id=tid, experiment_id=exp.id,
+            scenario=exp.scenario, model_name=exp.model_name, model_version=exp.model_version,
+            source="ieee", threshold=exp.threshold, probability=value, latency_ms=elapsed,
+            predicted_label="Fraud" if flagged else "Legitimate",
+            risk_level="Review" if flagged else "Low",
+            features_json={"amount": purchase["TransactionAmt"], "ProductCD": purchase["ProductCD"],
+                           "seconds": purchase["seconds"]},
+            explanation_json={"method_label": "IEEE-CIS model score",
+                "note": f"Independent simulated checkout with {count} earlier graph links. "
+                        "Tabular scoring uses no graph. Missing inputs can reduce reliability."})
+        db.session.add(row)
+        rows.append(row)
+    db.session.commit()
+    return rows, count

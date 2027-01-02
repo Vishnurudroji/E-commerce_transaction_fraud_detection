@@ -33,10 +33,8 @@ def memory():
         print("Current process MB", round(psutil.Process().memory_info().rss / 1e6))
 
 
-def main():
-    root = Path(__file__).resolve().parent
-    out = root / "ieee_results"
-    out.mkdir(exist_ok=True)
+def prepare_features(root, purchase=None):
+    """Shared chronological preparation for training and a later, unlabeled purchase."""
     src = root / "data" / "IEEE_clean.zip"
     cats = [
         "ProductCD",
@@ -80,6 +78,9 @@ def main():
         raise ValueError(
             "Expected unique, chronological transactions with binary labels"
         )
+    if purchase is not None:
+        from ieee_live import append_purchase
+        d = append_purchase(d, purchase, cats)
     t = d.pop("TransactionDT").to_numpy()
     ids = d.pop("TransactionID").to_numpy()
     y = d.pop("isFraud").to_numpy()
@@ -114,7 +115,7 @@ def main():
         if re.fullmatch("D[0-9]+", c):
             d[c + "n"] = (z - t / 86400).fillna(-999).astype("float32")
     d["hour"] = (t // 3600 % 24).astype("float32")
-    d.drop(columns=["relative_hour", "log_amt"], inplace=True)
+    d = d.drop(columns=["relative_hour", "log_amt"])
     amount = d.TransactionAmt
     d["amt_cents"] = (amount - np.floor(amount)).round(3).astype("float32")
 
@@ -164,7 +165,7 @@ def main():
     history(entity(["card1"]), "card1")
     history(entity(["DeviceInfo"]), "DeviceInfo")
     # Reuse only causal amount ratios from the cleaned file. Remove duplicate counts.
-    d.drop(columns=["card1_prior_count", "ProductCD_prior_count"], inplace=True)
+    d = d.drop(columns=["card1_prior_count", "ProductCD_prior_count"])
 
     # Rolling counts use [t-window,t), including earlier unlabelled purchases.
     def velocity(key, prefix):
@@ -191,7 +192,7 @@ def main():
     # Approximate an account by card, address and relative account start day.
     d["start_day"] = (t // 86400 - d.D1).round().astype("int32")
     account = entity(["card1", "addr1", "start_day"]).mask(d.D1_missing.eq(1), -1)
-    d.drop(columns="start_day", inplace=True)
+    d = d.drop(columns="start_day")
     d = pd.concat(
         [
             d,
@@ -270,16 +271,14 @@ def main():
     X = encode()
     print(X.shape)
     memory()
-    # %% 6. Mini-batch residual GraphSAGE on CPU
+    return d, X, adj, ids, y, k, a, b, cats
+
+
+def make_encoder(features, adj):
     import torch
     from torch import nn
     from torch_geometric.nn import SAGEConv
-
-    torch.set_num_threads(2)
-    torch.manual_seed(42)
-    rng = np.random.default_rng(42)
-    features = torch.from_numpy(X)
-
+    N = len(features)
     class Encoder(nn.Module):
         def __init__(self, p):
             super().__init__()
@@ -304,7 +303,25 @@ def main():
             z = self.body(h)
             return z, self.head(z).flatten()
 
-    net = Encoder(X.shape[1])
+    return Encoder(features.shape[1])
+
+
+def main():
+    root = Path(__file__).resolve().parent
+    out = root / "ieee_results"
+    out.mkdir(exist_ok=True)
+    d, X, adj, ids, y, k, a, b, cats = prepare_features(root)
+    N = len(y)
+    # %% 6. Mini-batch residual GraphSAGE on CPU
+    import torch
+    from torch import nn
+
+    torch.set_num_threads(2)
+    torch.manual_seed(42)
+    rng = np.random.default_rng(42)
+    features = torch.from_numpy(X)
+
+    net = make_encoder(features, adj)
     opt = torch.optim.AdamW(net.parameters(), lr=0.002, weight_decay=1e-4)
     criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([4.0]))
     targets = torch.from_numpy(y[:k].astype("float32"))

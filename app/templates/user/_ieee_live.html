@@ -1,0 +1,38 @@
+<section class="card card-pad" style="margin:1rem 0">
+  <div class="eyebrow">IEEE-CIS · New purchase</div>
+  <h2>Score a new transaction</h2>
+  <p>Run all three trained models on a new example. No transaction ID required. Use anonymized dataset codes only. Never enter a real card number, address or email.</p>
+  <form method="post" action="{{ url_for('user.predict') }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Building graph and scoring…'">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Trained models
+      <select class="form-select" name="batch">
+      {% for group in batches %}<option value="{{ group[0].id }}" {% if batch == group %}selected{% endif %}>
+        {% for e in group %}EXP-{{ '%05d'|format(e.id) }} · {{ e.scenario|title }} {{ e.model_name }}{{ ' / ' if not loop.last }}{% endfor %}
+      </option>{% endfor %}
+      </select>
+    </label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin:1rem 0">
+    <label>Amount (USD)<input class="form-control" type="number" min="0.001" step="any" name="TransactionAmt" value="{{ request.form.get('TransactionAmt','') }}" placeholder="150.00" required></label>
+    <label>Product code<select class="form-select" name="ProductCD">{% for c in 'WCHRS' %}<option {% if request.form.get('ProductCD') == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+    <label>Seconds after dataset ends<input type="number" min="1" max="31536000" class="form-control" name="seconds" value="{{ request.form.get('seconds','60') }}" required></label>
+    {% for field,example in [('card1','15066'),('addr1','299'),('P_emaildomain','gmail.com'),('card4','mastercard'),('card6','credit'),('DeviceType','mobile'),('DeviceInfo','Device model')] %}
+    <label>{{ field }} (optional)<input class="form-control" name="{{ field }}" placeholder="{{ example }}" value="{{ request.form.get(field,'') }}" maxlength="100"></label>
+    {% endfor %}
+    </div>
+    <details><summary>Additional IEEE-CIS fields (optional)</summary>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.75rem">
+    {% for field in extra_fields %}<label>{{ field }}<input class="form-control" name="{{ field }}" value="{{ request.form.get(field,'') }}" maxlength="100"></label>{% endfor %}
+    </div></details>
+    <p>Each purchase is simulated independently after the dataset ends. Omitted counts use training medians. Missing identity and behavioral fields can make scores unreliable. Graph construction may take a minute.</p>
+    <button class="btn btn-primary" type="submit">Score new purchase</button>
+  </form>
+  {% if live_error %}<p role="alert">{{ live_error }}</p>{% endif %}
+  {% if live_rows %}
+  <h3>New purchase · {{ neighbor_count }} earlier graph connections</h3>
+  <div style="overflow:auto"><table class="table"><thead><tr><th>Experiment</th><th>Model</th><th>Score</th><th>Threshold</th><th>Decision</th></tr></thead>
+  <tbody>{% for row in live_rows %}
+  <tr><td><a href="{{ url_for('user.prediction_detail',prediction_id=row.id) }}">EXP-{{ '%05d'|format(row.experiment_id) }}</a></td><td>{{ row.scenario|title }} · {{ row.model_name }}</td><td>{{ row.probability|pct(2) }}</td><td>{{ row.threshold|pct(2) }}</td><td>{{ 'Flagged for review' if row.predicted_label == 'Fraud' else 'Not flagged' }}</td></tr>
+  {% endfor %}</tbody></table></div>
+  <p>Saved to your prediction history. These scores estimate risk and do not establish fraud.</p>
+  {% endif %}
+</section>

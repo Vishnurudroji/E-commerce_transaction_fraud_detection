@@ -16,10 +16,11 @@
 </div>
 
 {% if batches %}
+{% include "user/_ieee_live.html" %}
 <section class="card card-pad" style="margin-bottom:1rem">
   <div class="eyebrow">IEEE-CIS · Saved test scores</div>
   <h2>Compare a test transaction</h2>
-  <p>These experiments support lookup by test ID only. Use the live model form below for new purchases.</p>
+  <p>This section displays saved scores. Use the form above for a new purchase.</p>
   <form method="get" class="filter-row">
     <label>Experiment group
       <select name="batch" class="form-select">
@@ -47,7 +48,7 @@
   </table></div>
   {% endif %}
 </section>
-<h2>Score a new transaction</h2>
+<h2>Other trained models</h2>
 {% endif %}
 {% if not models %}
 <div class="card">{{ empty_state('No completed model', 'An administrator must finish training before you can score transactions.', 'brain-circuit') }}</div>

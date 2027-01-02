@@ -53,10 +53,18 @@ Use the same Flask environment and database you normally use for your experiment
 1. Keep the original data/IEEE_clean.zip and the matching ieee_results/metrics.csv and ieee_results/scores.csv in the project root. Optional *_frontier.csv files must come from the same run.
 2. Sign in as an administrator. Under View Results or IEEE-CIS comparison, click **Import Trained Experiments** once. Do not run training at the same time.
 3. The application checks IDs and labels against the chronological test split, recomputes metrics and curves from scores, and stores three balanced experiment reports. The optional precision-target policy stays in each report. Validation metrics are supplied by the export. Older CSV files lack exact custom settings, so their protocol defaults are labelled. Updated training exports include run configuration.
-4. Repeating an import of identical files reopens the saved records. IDs are allocated by your database. A mismatch cancels the whole batch. Report imports cannot replace your active model or run live predictions. No model weights or CSV files are uploaded to GitHub during import.
+4. Repeating an import of identical files reopens the saved records. IDs are allocated by your database. A mismatch cancels the whole batch. Report imports leave your active model unchanged. New IEEE purchases also require matching trained weights. No model weights or CSV files are uploaded to GitHub during import.
 
 ## Check an imported experiment as a user
 
-Open **Test / Predict Data → Compare a test transaction**. Select the group containing your experiment IDs, enter a TransactionID from that run's scores.csv (for example 3488959), and click **Compare saved scores**. Each decision uses the original balanced threshold. Use the separate live model form for new purchases.
+Open **Test / Predict Data → Compare a test transaction**. Select the group containing your experiment IDs, enter a TransactionID from that run's scores.csv (for example 3488959), and click **Compare saved scores**. Each decision uses the original balanced threshold. Use Score a new transaction above it for new purchases.
 
 The server archives verified exports under instance/ieee_scores at import. For older imports, look up an ID before retraining so the server can archive the matching files. If the original CSVs have already been overwritten, restore the matching pair from a backup. The app checks the fingerprint and refuses to substitute another run.
+
+## Score an unknown purchase with all three IEEE models
+
+Use the same environment and database as the import. The server needs data/IEEE_clean.zip plus the matching encoder.pt, Tabular.txt, Hybrid.txt, metrics.csv and scores.csv under ieee_results. Keep model files from a trusted local run. If weights are missing, restore that run or use Admin → Training Dataset → Train all three and save reports once. The models for fresh scoring correspond to the current files. Archived scores are only for historical lookup.
+
+Open User → Test / Predict Data → Score a new transaction. Try amount 150, product W, seconds 60, card1 15066, addr1 299 and P_emaildomain gmail.com. Use dataset codes only. Click Score new purchase once. All three decisions appear in your personal prediction history.
+
+Each example is independent. The server rebuilds features and the sparse graph over the chronological reference data, then scores a new node and checks 32 reference predictions against the export. This takes time and memory on a laptop. The history does not grow with submissions. Unknown categories map to missing, omitted C counts use training medians, and unavailable D/V inputs use the trainer's missing flags. Examples with limited inputs may be far outside the benchmark distribution. Scores are uncalibrated and for demonstration only.
