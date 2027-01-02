@@ -69,6 +69,7 @@ def test_single_worker(admin_client, tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "IEEE_clean.zip").touch()
     monkeypatch.setattr(admin, "_ieee_job", None)
+    monkeypatch.setattr(admin._Comparison, "start", lambda self: None)
     launcher = Mock()
     launcher.return_value.poll.return_value = None
     monkeypatch.setattr(subprocess, "Popen", launcher)
@@ -102,3 +103,29 @@ def test_recalculate_test_metrics():
         assert row.F1 == pytest.approx(2 * tp / (2 * tp + fp + fn))
         assert row.AP == pytest.approx(average_precision_score(actual, values))
         assert row.ROC_AUC == pytest.approx(roc_auc_score(actual, values))
+
+
+def test_auto_import_after_training(app, admin_client, monkeypatch, tmp_path):
+    from unittest.mock import Mock
+    from app import admin, ieee_import
+    from models import User
+
+    with app.app_context():
+        uid = User.query.filter_by(role="admin").first().id
+    process = Mock()
+    save = Mock(return_value=([31, 32, 33], True))
+    monkeypatch.setattr(ieee_import, "import_results", save)
+    for code in (1, 0):
+        process.wait.return_value = code
+        job = admin._Comparison(process, app, tmp_path, uid)
+        assert job.poll() is None
+        job.run()
+        assert job.poll() == code
+        if code:
+            save.assert_not_called()
+    save.assert_called_once()
+    monkeypatch.setattr(admin, "_ieee_job", job)
+    assert b"EXP-00033" in admin_client.get(URL).data
+    save.side_effect = ValueError("bad scores")
+    job.run()
+    assert job.import_failed and job.poll() == 1

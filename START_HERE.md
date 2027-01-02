@@ -7,7 +7,7 @@ Clone this repository or extract the GitHub source ZIP into a folder such as `D:
 3. Open http://127.0.0.1:5000/login and use the local demo credentials printed in the terminal. Keep the site on localhost.
 4. Open **IEEE-CIS comparison** from the admin sidebar. You can also reach it from Training Dataset. Run training once to generate local metrics and enable replay. The data file already lives at data/IEEE_clean.zip. Do not upload it through the original dataset page.
 5. Compare all three scores on one transaction. The default is deliberately the first known fraud. Enter any other ID from ieee_results/scores.csv for a different example. These scores are saved predictions on the held-out period, not predictions on new customer input.
-6. To repeat the experiment, click **Train all three models** once. Refresh periodically. A completed run replaces the benchmark files. Copy ieee_results first to keep old results. Do not run a second server or command-line training at the same time. Stop the server with Ctrl+C after training finishes.
+6. To repeat the experiment, open Admin → Training Dataset and click **Train all three and save reports** once. The comparison page refreshes automatically. After successful training, the app verifies and saves three reports in View Results without changing the active model. A completed run replaces the benchmark files. Copy ieee_results first to keep old results. Do not run a second server or command-line training at the same time. Stop the server with Ctrl+C after training finishes.
 
 ## Research question
 

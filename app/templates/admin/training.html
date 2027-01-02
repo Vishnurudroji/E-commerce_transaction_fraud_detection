@@ -3,6 +3,16 @@
 {% block title %}Training Dataset · {{ app_name }}{% endblock %}
 {% block breadcrumbs %}<a href="{{ url_for('admin.home') }}">Admin</a><span class="sep">/</span><span>Training Dataset</span>{% endblock %}
 {% block content %}
+<section class="card card-pad">
+  <div class="eyebrow">IEEE-CIS · 590,540 transactions</div>
+  <h2>Compare LightGBM, GraphSAGE and Hybrid</h2>
+  <p>Uses data/IEEE_clean.zip independently of the form below. All models share the same chronological 70/15/15 split. Training replaces local IEEE exports and saves three verified reports in View Results. The active model stays unchanged.</p>
+  <form method="post" action="{{ url_for('admin.ieee') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-primary">Train all three and save reports</button>
+    <a class="btn btn-secondary" href="{{ url_for('admin.ieee') }}">Check progress or import existing results</a>
+  </form>
+</section>
 <div class="page-header">
   <div>
     <div class="eyebrow">Model training</div>

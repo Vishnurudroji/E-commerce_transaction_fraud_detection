@@ -4,7 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from threading import Lock
+from threading import Lock, Thread
 from datetime import datetime
 from pathlib import Path
 
@@ -592,6 +592,38 @@ def download_report(experiment_id: int):
     )
 
 # Separate benchmark workspace. Never replace an active production model.
+class _Comparison(Thread):
+    """Keep the comparison busy until its three reports commit together."""
+    def __init__(self, process, app, root, user_id):
+        super().__init__(daemon=True)
+        self.process, self.app, self.root = process, app, root
+        self.user_id = user_id
+        self.ids = []
+        self.status = None
+        self.import_failed = False
+
+    def poll(self):
+        return self.status
+
+    def run(self):
+        from .ieee_import import import_results
+        try:
+            code = self.process.wait()
+            if code != 0:
+                self.status = code
+                return
+            with self.app.app_context():
+                user = db.session.get(User, self.user_id)
+                if not user or not user.is_admin or not user.is_active:
+                    raise ValueError("Training administrator is no longer active.")
+                self.ids, _ = import_results(self.root, user)
+            self.status = 0
+        except Exception:
+            self.app.logger.exception("Automatic IEEE report import failed")
+            self.import_failed = True
+            self.status = 1
+
+
 _ieee_lock = Lock()
 _ieee_job = None
 
@@ -606,7 +638,8 @@ def ieee():
     folder.mkdir(exist_ok=True)
     ready = (root / "data" / "IEEE_clean.zip").is_file()
     with _ieee_lock:
-        state = _ieee_job.poll() if _ieee_job else 0
+        job = _ieee_job
+        state = job.poll() if job else 0
         if request.method == "POST":
             if not ready:
                 abort(400)
@@ -614,9 +647,11 @@ def ieee():
                 flash("A comparison is already running.", "warning")
             else:
                 with (folder / "training.log").open("wb") as log:
-                    _ieee_job = subprocess.Popen(
+                    process = subprocess.Popen(
                         [sys.executable, "-u", str(root / "train_ieee.py")],
                         cwd=root, stdout=log, stderr=subprocess.STDOUT)
+                _ieee_job = _Comparison(process, current_app._get_current_object(), root, current_user.id)
+                _ieee_job.start()
             return redirect(url_for("admin.ieee"))
     path = folder / "metrics.csv"
     rows = []
@@ -644,7 +679,9 @@ def ieee():
     log = folder / "training.log"
     progress = log.read_text(errors="replace").splitlines()[-8:] if log.exists() else []
     return render_template("admin/ieee.html", rows=rows, recommended=recommended, example=example, selection=selection, ready=ready, running=state is None,
-                           failed=bool(state), progress=progress)
+                           failed=bool(state), progress=progress,
+                           import_failed=job and job.import_failed,
+                           saved_ids=job.ids if job and state == 0 else [])
 
 @admin_bp.get("/ieee/metrics")
 @admin_required

@@ -5,10 +5,13 @@
 <div class="page-header"><div><div class="eyebrow">Research · IEEE-CIS</div>
 <h1>Does graph context help?</h1><p>590,540 purchases · 70% training · 15% validation · 15% test</p></div>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<button class="btn btn-primary" {% if running or not ready %}disabled{% endif %}>{{ 'Training…' if running else 'Train all three models' }}</button></form></div>
+<button class="btn btn-primary" {% if running or not ready %}disabled{% endif %}>{{ 'Training…' if running else 'Train all three and save reports' }}</button></form></div>
 {% if not ready %}<p>Place IEEE_clean.zip in the data folder to enable training.</p>{% endif %}
-{% if running %}<p>Training locally. Refresh to see progress. Previous completed metrics remain visible.</p>{% endif %}
-{% if failed %}<p>Training failed. See the log below. Previous results have been retained.</p>{% endif %}
+{% if running %}<p>Training and verifying reports. This page refreshes every 15 seconds. Keep the server running.<meta http-equiv="refresh" content="15"></p>{% endif %}
+{% if saved_ids %}<section class="card card-pad">Verified reports in View Results
+{% for id in saved_ids %}<a class="btn btn-secondary" href="{{ url_for('admin.results', experiment_id=id) }}">EXP-{{ '%05d'|format(id) }}</a>{% endfor %}</section>{% endif %}
+{% if import_failed %}<p>Automatic import failed. Check the server log and retry Import Trained Experiments.</p>
+{% elif failed %}<p>Training failed. See the log below. Previous results have been retained.</p>{% endif %}
 {% if recommended %}
 <section class="card card-pad">
 <div class="eyebrow">Selected by validation fraud F1</div>
