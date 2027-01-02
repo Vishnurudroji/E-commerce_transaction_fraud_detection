@@ -1,6 +1,7 @@
 {% extends 'layouts/app.html' %}
 {% block title %}IEEE-CIS comparison · {{ app_name }}{% endblock %}
 {% block content %}
+<p><a class="btn btn-primary" href="{{ url_for('admin.ieee_pretrained') }}">Use pretrained GraphSAGE</a></p>
 <div class="page-header"><div><div class="eyebrow">Research · IEEE-CIS</div>
 <h1>Does graph context help?</h1><p>590,540 purchases · 70% training · 15% validation · 15% test</p></div>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

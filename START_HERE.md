@@ -35,3 +35,13 @@ The history features include 10-minute and seven-day counts, prior amount change
 | Hybrid | 63.74% | 60.72% | 48.39% | 53.86% | 88.80% | 51.23% |
 
 Validation selected Tabular. Hybrid detected 68 more frauds on the test period and raised 113 more false alarms. Rerun the experiment locally to regenerate the reports. These are measured research results on one historical period. The project does not install trained weights or update the deployed classifier.
+
+## Quick start without training
+
+After starting the app, choose **Pretrained GraphSAGE** in the administrator sidebar. Enter 3488959 or 3489068. This runs the network on demand using saved transaction features and the average of earlier neighbour features. The model never receives the actual fraud label. No upload, preprocessing or training is needed. This page is independent of the live prediction registry and the three-model comparison.
+
+For a terminal check in the V3 Python environment, use `python sage_inference.py 3489068`. To recompute the entire test evaluation use `python sage_inference.py --evaluate`.
+
+The checkpoint in pretrained/ was trained on all 413,378 training rows with seed 42. Validation selected epoch 6 by average precision, then selected the fraud F1 threshold. The CPU cache contains all 88,581 held-out feature vectors, neighbour means and separate evaluation labels. The network uses one mean GraphSAGE layer, so this cache is sufficient for inference within that graph. Arbitrary new payments require the matching feature pipeline and past graph context.
+
+Optional reproduction only: `python train_graphsage_8gb.py` trains into sage8_results/. Running with `--export-graph` instead rebuilds the cache there. Keep matching weights and cache versions together. Never replace the bundled model with an untrusted checkpoint.

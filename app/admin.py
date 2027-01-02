@@ -649,3 +649,15 @@ def ieee_metrics():
     if not path.is_file():
         abort(404)
     return send_file(path, as_attachment=True, download_name="IEEE_comparison.csv")
+
+
+@admin_bp.get("/ieee/pretrained")
+@admin_required
+def ieee_pretrained():
+    from sage_inference import BUNDLE, predict
+
+    value = request.args.get("transaction", "3488959").strip()
+    result = predict(int(value)) if value.isascii() and value.isdecimal() and len(value)<=12 else None
+    with (BUNDLE / "metrics.csv").open(encoding="utf-8") as f:
+        metrics = next(csv.DictReader(f))
+    return render_template("admin/pretrained.html", result=result, value=value, metrics=metrics)

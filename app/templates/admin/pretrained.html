@@ -1,0 +1,29 @@
+{% extends 'layouts/app.html' %}
+{% block title %}Pretrained GraphSAGE · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div><div class="eyebrow">IEEE-CIS · Pretrained model</div>
+<h1>GraphSAGE transaction check</h1>
+<p>Score a held-out purchase using its saved features and earlier neighbours. No training required.</p></div></div>
+<section class="card card-pad">
+<form method="get" class="page-actions">
+<label for="transaction">Test transaction ID</label>
+<input class="form-control" style="max-width:220px" id="transaction" name="transaction" pattern="[0-9]+" maxlength="12" value="{{ value }}" required>
+<button class="btn btn-primary">Run model</button>
+</form>
+<p>Examples · <a href="?transaction=3488959">3488959</a> · <a href="?transaction=3489068">3489068</a></p>
+{% if result %}
+<div class="grid-3">
+<div><div class="eyebrow">Model decision</div><h2>{{ 'Flag for review' if result.flag else 'No alert' }}</h2></div>
+<div><div class="eyebrow">Risk score</div><h2>{{ '%.4f'|format(result.score) }}</h2>Cutoff {{ '%.4f'|format(result.threshold) }}</div>
+<div><div class="eyebrow">Recorded outcome</div><h2>{{ 'Fraud' if result.actual else 'Legitimate' }}</h2></div>
+</div>
+{% else %}<p role="alert">This ID is outside the saved test graph. Try one of the examples.</p>{% endif %}
+</section>
+<section class="card card-pad" style="margin-top:1rem">
+<h2>Saved evaluation · 88,581 transactions</h2>
+<div class="grid-3">{% for key,label in [('precision','Fraud precision'),('recall','Fraud recall'),('F1','Fraud F1'),('accuracy','Accuracy'),('ROC_AUC','ROC-AUC'),('AP','Average precision')] %}
+<div><div class="eyebrow">{{ label }}</div><h3>{{ '%.2f'|format((metrics[key]|float)*100) }}%</h3></div>
+{% endfor %}</div>
+<p>Standalone GraphSAGE trained on 413,378 rows. The comparison experiment trains its encoder on fewer rows. The risk score is uncalibrated and a flag requires review.</p>
+</section>
+{% endblock %}

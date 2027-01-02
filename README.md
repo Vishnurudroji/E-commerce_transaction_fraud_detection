@@ -1,5 +1,7 @@
 # FraudShield — Advanced GNN + ML Hybrid Fraud Detection
 
+**Skip training** • Run `START_V3.bat`, sign in as the local demo administrator and open **Pretrained GraphSAGE**. Try transaction ID `3489068`. [Details](START_HERE.md#quick-start-without-training).
+
 **IEEE-CIS experiment** • See [Windows setup and benchmark](START_HERE.md). Run `START_V3.bat` with Python 3.12, then open **IEEE-CIS comparison** as a local demo administrator. The tracked dataset is already in `data/IEEE_clean.zip`. Use the separate comparison page for this file.
 
 **Project 6** of a unified Flask project shell, built as a real, working application rather than a visual mock-up. FraudShield scores e-commerce transactions with three experiment scenarios, stores the measured results, explains each decision, and exposes the stored transaction–entity graph through an interactive explorer.
