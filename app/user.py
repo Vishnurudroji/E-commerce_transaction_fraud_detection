@@ -46,7 +46,7 @@ def predict():
     models = _available_models()
     selected = None
     if request.args.get("experiment_id"):
-        selected = Experiment.query.filter_by(id=request.args.get("experiment_id", type=int), status="Completed").first()
+        selected = Experiment.query.filter_by(id=request.args.get("experiment_id", type=int), status="Completed").filter(Experiment.artifact_path.isnot(None)).first()
     if selected is None:
         selected = Experiment.query.filter_by(is_active=True, status="Completed").first() or (models[0] if models else None)
     schema = (selected.feature_schema_json or {}) if selected else {}

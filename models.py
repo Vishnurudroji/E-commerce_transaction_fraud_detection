@@ -451,3 +451,11 @@ def json_default(value):
 
 def dumps(value) -> str:
     return json.dumps(value, default=json_default, ensure_ascii=False)
+
+
+class IEEEImport(db.Model):
+    """One atomic batch per set of IEEE-CIS experiment outputs."""
+    __tablename__ = "ieee_imports"
+    fingerprint = db.Column(db.String(64), primary_key=True)
+    experiment_ids = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)

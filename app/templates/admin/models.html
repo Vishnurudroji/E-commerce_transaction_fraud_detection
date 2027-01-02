@@ -60,7 +60,9 @@
           <td class="num">{% if exp.artifact_size %}{{ (exp.artifact_size / 1024)|dec(1) }} KB{% else %}—{% endif %}</td>
           <td class="small muted">{{ exp.completed_at|dt('%d %b, %H:%M') if exp.completed_at else '—' }}</td>
           <td class="actions">
-            {% if exp.status == 'Completed' %}
+            {% if exp.status == 'Completed' and not exp.artifact_path %}
+            <a href="{{ url_for('admin.results', experiment_id=exp.id) }}">Report only</a>
+            {% elif exp.status == 'Completed' %}
             <form method="post" action="{{ url_for('admin.activate_model', experiment_id=exp.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="btn btn-sm {{ 'btn-ghost' if exp.is_active else 'btn-secondary' }}" type="submit" {{ 'disabled' if exp.is_active }}>

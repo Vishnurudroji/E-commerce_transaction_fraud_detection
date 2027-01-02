@@ -555,7 +555,7 @@ def user_stats(user_id: int) -> dict[str, Any]:
 
 
 def active_models() -> list[Experiment]:
-    return Experiment.query.filter_by(status="Completed").order_by(Experiment.completed_at.desc()).all()
+    return Experiment.query.filter_by(status="Completed").filter(Experiment.artifact_path.isnot(None)).order_by(Experiment.completed_at.desc()).all()
 
 
 def graph_for_prediction(prediction: Prediction) -> dict | None:
@@ -565,6 +565,8 @@ def graph_for_prediction(prediction: Prediction) -> dict | None:
 
 
 def delete_dataset(dataset: Dataset) -> None:
+    if dataset.status == "Benchmark":
+        raise ValueError("The bundled benchmark archive cannot be deleted.")
     for path in (dataset.file_path, dataset.processed_path):
         if path:
             Path(path).unlink(missing_ok=True)

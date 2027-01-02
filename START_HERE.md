@@ -45,3 +45,12 @@ For a terminal check in the V3 Python environment, use `python sage_inference.py
 The checkpoint in pretrained/ was trained on all 413,378 training rows with seed 42. Validation selected epoch 6 by average precision, then selected the fraud F1 threshold. The CPU cache contains all 88,581 held-out feature vectors, neighbour means and separate evaluation labels. The network uses one mean GraphSAGE layer, so this cache is sufficient for inference within that graph. Arbitrary new payments require the matching feature pipeline and past graph context.
 
 Optional reproduction only: `python train_graphsage_8gb.py` trains into sage8_results/. Running with `--export-graph` instead rebuilds the cache there. Keep matching weights and cache versions together. Never replace the bundled model with an untrusted checkpoint.
+
+## Import an existing IEEE run without training again
+
+Use the same Flask environment and database you normally use for your experiment history. START_V3.bat creates its own local demo database. Stop and restart your usual server after updating so Flask creates the import ledger.
+
+1. Keep the original data/IEEE_clean.zip and the matching ieee_results/metrics.csv and ieee_results/scores.csv in the project root. Optional *_frontier.csv files must come from the same run.
+2. Sign in as an administrator. Under View Results or IEEE-CIS comparison, click **Import Trained Experiments** once. Do not run training at the same time.
+3. The application checks IDs and labels against the chronological test split, recomputes metrics and curves from scores, and stores three balanced experiment reports. The optional precision-target policy stays in each report. Validation metrics are supplied by the export. Older CSV files lack exact custom settings, so their protocol defaults are labelled. Updated training exports include run configuration.
+4. Repeating an import of identical files reopens the saved records. IDs are allocated by your database. A mismatch cancels the whole batch. Report imports cannot replace your active model or run live predictions. No model weights or CSV files are uploaded to GitHub during import.

@@ -10,6 +10,7 @@
     <p>Every number on this page is read from the stored experiment record. No metric is estimated or pre-filled.</p>
   </div>
   <div class="page-actions">
+    {% include 'admin/_ieee_import.html' %}
     <a class="btn btn-secondary" href="{{ url_for('admin.testing') }}">{{ icon('flask-conical', 'i-sm') }} Testing dataset</a>
     {% if selected %}<a class="btn btn-primary" href="{{ url_for('admin.download_report', experiment_id=selected.id) }}">{{ icon('download', 'i-sm') }} Download report</a>{% endif %}
   </div>
@@ -72,11 +73,26 @@
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">{{ scenario_badge(selected.scenario) }} {{ status_badge(selected.status) }} <span class="badge">{{ selected.model_name }}</span>{% if selected.is_active %}<span class="badge badge-primary">Active model</span>{% endif %}</div>
   </div>
   <div class="page-actions">
+    {% if config.get('source') == 'train_ieee.py' %}
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.ieee') }}">IEEE comparison</a>
+    {% else %}
     <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.training', experiment_id=selected.id) }}">{{ icon('brain-circuit', 'i-sm') }} Experiment</a>
     <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.testing', evaluation_id=0) if false else url_for('admin.testing') }}">{{ icon('flask-conical', 'i-sm') }} Evaluate</a>
+    {% endif %}
   </div>
 </div>
 
+{% if config.get('source') == 'train_ieee.py' %}
+<div class="card card-pad">
+<strong>Imported report · chronological test split</strong>
+<p>Test metrics and curves were recomputed from local scores. Validation metrics come from metrics.csv. This record cannot be activated for live predictions.</p>
+<p>Validation F1 {{ config.policies.balanced.validation.F1|pct }} · Test F1 {{ m.f1|pct }}</p>
+{% if config.policies.get('precision75') %}
+{% set alt = config.policies.precision75.test %}
+<p>75% validation precision target · Test precision {{ alt.precision|pct }} · Recall {{ alt.recall|pct }} · F1 {{ alt.F1|pct }} · Cutoff {{ alt.threshold|dec(6) }}</p>
+{% endif %}
+</div>
+{% endif %}
 {% if selected.error %}<div class="alert alert-error"><div><strong>Experiment error.</strong> {{ selected.error }}</div></div>{% endif %}
 {% if selected.status != 'Completed' %}
 <div class="alert alert-warning">{{ icon('alert-triangle', 'i-sm') }} <div>This experiment is <strong>{{ selected.status }}</strong>. Metrics are only shown for completed runs.</div></div>
@@ -141,7 +157,7 @@
             <div class="stat-row"><span class="label">Synthetic</span><span class="value small">{{ 'Yes' if selected.dataset and selected.dataset.is_synthetic else 'No' }}</span></div>
             <div class="stat-row"><span class="label">Preprocessing run</span><span class="value mono small">{{ 'PRE-%05d'|format(selected.preprocessing_id) if selected.preprocessing_id else '—' }}</span></div>
             <div class="stat-row"><span class="label">Model version</span><span class="value mono small">{{ selected.model_version or '—' }}</span></div>
-            <div class="stat-row"><span class="label">Trained</span><span class="value small">{{ selected.completed_at|dt }}</span></div>
+            <div class="stat-row"><span class="label">{{ 'Imported' if config.get('source') == 'train_ieee.py' else 'Trained' }}</span><span class="value small">{{ (selected.created_at if config.get('source') == 'train_ieee.py' else selected.completed_at)|dt }}</span></div>
             <div class="stat-row"><span class="label">Training time</span><span class="value small">{{ selected.train_seconds|dec(2) }} s</span></div>
             <div class="stat-row"><span class="label">Inference</span><span class="value small">{{ selected.inference_latency_ms|dec(3) }} ms / transaction</span></div>
           </div>

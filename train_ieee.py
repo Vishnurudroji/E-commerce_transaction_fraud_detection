@@ -1,5 +1,6 @@
 # %% 1. Read only the cleaned file and reserve later time windows
 import gc
+import json
 import re
 import sys
 from pathlib import Path
@@ -416,12 +417,14 @@ def main():
         ).to_csv(out / (label + "_frontier.csv"), index=False)
         return cuts
 
+    configs = {"GraphSAGE": {}}
     runs = {}
     runs["GraphSAGE"] = (gnn_scores[k:], select(gnn_scores[a:b], "GraphSAGE"))
     for hybrid, label in [(False, "Tabular"), (True, "Hybrid")]:
         print("Training", label, flush=True)
         names = list(d.columns) + ([f"emb_{i}" for i in range(32)] if hybrid else [])
         model = fit_booster()
+        configs[label] = {"classifier": model.params, "best_iteration": model.best_iteration}
         model.save_model(str(out / (label + ".txt")))
         pd.DataFrame(
             {"feature": names, "gain": model.feature_importance("gain")}
@@ -440,7 +443,13 @@ def main():
         for row in report("validation", y[a:b], scores[: b - a]) + report(
             "test", y[b:], scores[b - a :]
         ):
-            rows.append(dict(model=label, **row))
+            config = dict(configs[label], random_seed=42, split="chronological",
+                          encoder_rows=k if label != "Tabular" else 0,
+                          booster_rows=a-k if label != "GraphSAGE" else 0)
+            if label != "Tabular":
+                config["gnn"] = dict(hidden_dim=64, embedding_dim=32, dropout=0.3,
+                                     learning_rate=0.002, epochs=10, pos_weight=4)
+            rows.append(dict(model=label, **row, run_config=json.dumps(config, default=str)))
     results = pd.DataFrame(rows)
     print(results.to_string(index=False))
     pred.to_csv(out / "scores.tmp", index=False)

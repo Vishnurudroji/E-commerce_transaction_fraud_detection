@@ -50,7 +50,7 @@ admin_bp = Blueprint("admin", __name__, url_prefix="/project-6/fraudshield/admin
 
 
 def _datasets():
-    return Dataset.query.order_by(Dataset.created_at.desc()).all()
+    return Dataset.query.filter(Dataset.status != "Benchmark").order_by(Dataset.created_at.desc()).all()
 
 
 def _completed_experiments():
@@ -172,7 +172,7 @@ def dataset_download(dataset_id: int):
     db.session.commit()
     return send_file(
         dataset.file_path,
-        mimetype="text/csv",
+        mimetype="application/zip" if dataset.status == "Benchmark" else "text/csv",
         as_attachment=True,
         download_name=dataset.original_filename,
     )
@@ -183,7 +183,7 @@ def dataset_download(dataset_id: int):
 def preprocessing():
     if request.method == "POST":
         dataset = Dataset.query.get(request.form.get("dataset_id", type=int))
-        if not dataset:
+        if not dataset or dataset.status == "Benchmark":
             flash("Select a dataset first.", "error")
             return redirect(url_for("admin.preprocessing"))
         try:
@@ -329,7 +329,7 @@ def testing():
         if not experiment or not dataset:
             flash("Select a trained model and dataset.", "error")
             return redirect(url_for("admin.testing"))
-        if experiment.status != "Completed":
+        if experiment.status != "Completed" or not experiment.artifact_path:
             flash("Only completed experiments can be evaluated.", "error")
             return redirect(url_for("admin.testing"))
         try:
@@ -353,7 +353,7 @@ def testing():
         selected = runs[0]
     return render_template(
         "admin/testing.html",
-        experiments=_completed_experiments(),
+        experiments=[e for e in _completed_experiments() if e.artifact_path],
         datasets=_datasets(),
         runs=runs,
         selected=selected,
@@ -530,7 +530,7 @@ def models():
 @admin_required
 def activate_model(experiment_id: int):
     experiment = Experiment.query.get_or_404(experiment_id)
-    if experiment.status != "Completed":
+    if experiment.status != "Completed" or not experiment.artifact_path:
         flash("Only completed models can be activated.", "error")
         return redirect(url_for("admin.models"))
     Experiment.query.update({Experiment.is_active: False})
@@ -569,6 +569,10 @@ def download_report(experiment_id: int):
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Metric", "Value"])
+    if (experiment.config_json or {}).get("source") == "train_ieee.py":
+        writer.writerow(["Source", "IEEE-CIS chronological import"])
+        writer.writerow(["Input fingerprint", experiment.config_json["import_sha256"]])
+        writer.writerow(["Policy", "balanced"])
     for key, value in (experiment.metrics_json or {}).items():
         writer.writerow([key, value])
     writer.writerow([])
@@ -661,3 +665,30 @@ def ieee_pretrained():
     with (BUNDLE / "metrics.csv").open(encoding="utf-8") as f:
         metrics = next(csv.DictReader(f))
     return render_template("admin/pretrained.html", result=result, value=value, metrics=metrics)
+
+
+@admin_bp.post("/ieee/import")
+@admin_required
+def import_ieee():
+    from .ieee_import import import_results
+
+    with _ieee_lock:
+        if _ieee_job is not None and _ieee_job.poll() is None:
+            flash("Wait for IEEE training to finish before importing.", "warning")
+            return redirect(url_for("admin.ieee"))
+        try:
+            ids, created = import_results(Path(__file__).resolve().parents[1], current_user)
+        except FileNotFoundError:
+            flash("Keep data/IEEE_clean.zip and both metrics.csv and scores.csv in ieee_results before importing.", "error")
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            db.session.rollback()
+            flash(f"Import cancelled. Check the IEEE files. {exc}", "error")
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("IEEE results import failed")
+            flash("Import failed. Check the server log.", "error")
+        else:
+            message = "Imported" if created else "Already imported"
+            flash(message + " " + ", ".join(f"EXP-{i:05d}" for i in ids), "success")
+            return redirect(url_for("admin.results", experiment_id=ids[-1]))
+    return redirect(url_for("admin.results"))

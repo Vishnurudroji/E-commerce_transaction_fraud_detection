@@ -17,6 +17,8 @@
 </section>
 {% endif %}
 {% if rows %}
+<section class="card card-pad"><p>Save the three balanced reports in View Results. Repeat imports reuse existing experiment IDs. Your active model stays unchanged.</p>
+{% include 'admin/_ieee_import.html' %}</section>
 <p><a href="{{ url_for('admin.ieee_metrics') }}">Download comparison CSV</a></p>
 {% for split in ['test','validation'] %}
 <section class="card card-pad" style="overflow:auto;margin-bottom:16px">

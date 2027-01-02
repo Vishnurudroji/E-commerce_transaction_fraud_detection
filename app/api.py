@@ -145,7 +145,7 @@ def experiment_detail(experiment_id: int):
 def datasets():
     if not current_user.is_admin:
         return fail("Administrator access required.", 403)
-    rows = Dataset.query.order_by(Dataset.created_at.desc()).all()
+    rows = Dataset.query.filter(Dataset.status != "Benchmark").order_by(Dataset.created_at.desc()).all()
     return ok([d.to_dict() for d in rows])
 
 
@@ -190,7 +190,7 @@ def dataset_preview(dataset_id: int):
 def preprocess_start():
     payload = request.get_json(silent=True) or request.form.to_dict()
     dataset = Dataset.query.get(int(payload.get("dataset_id", 0)))
-    if not dataset:
+    if not dataset or dataset.status == "Benchmark":
         return fail("Dataset not found.", 404)
     config = {
         "validation_size": float(payload.get("validation_size", 0.15)),
@@ -298,7 +298,7 @@ def admin_experiments():
 @api_bp.get("/admin/models")
 @admin_required
 def admin_models():
-    rows = Experiment.query.filter_by(status="Completed").order_by(Experiment.completed_at.desc()).all()
+    rows = Experiment.query.filter_by(status="Completed").filter(Experiment.artifact_path.isnot(None)).order_by(Experiment.completed_at.desc()).all()
     return ok([_experiment_payload(e) for e in rows])
 
 
@@ -328,7 +328,7 @@ def test_start():
     dataset = Dataset.query.get(int(payload.get("dataset_id", 0)))
     if not experiment or not dataset:
         return fail("Select a completed experiment and dataset.", 400)
-    if experiment.status != "Completed":
+    if experiment.status != "Completed" or not experiment.artifact_path:
         return fail("Only completed experiments can be evaluated.", 400)
     run = start_evaluation(
         current_app._get_current_object(), experiment, dataset, current_user, payload.get("split", "test")
@@ -389,7 +389,7 @@ def thresholds():
 
 def _validate_predict_experiment(experiment_id: int) -> Experiment | None:
     experiment = Experiment.query.get(experiment_id)
-    if not experiment or experiment.status != "Completed":
+    if not experiment or experiment.status != "Completed" or not experiment.artifact_path:
         return None
     return experiment
 

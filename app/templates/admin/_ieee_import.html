@@ -1,0 +1,5 @@
+<form method="post" action="{{ url_for('admin.import_ieee') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-primary" type="submit" {% if running|default(false) %}disabled{% endif %}
+          title="Verify local metrics.csv and scores.csv and save three reports without retraining">Import Trained Experiments</button>
+</form>
