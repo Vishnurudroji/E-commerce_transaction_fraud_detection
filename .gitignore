@@ -20,3 +20,6 @@ Vedio/
 
 # Heavy Model Artifacts (remove these lines only if you want small demo models tracked)
 artifacts/
+
+.venv-v3/
+ieee_results/

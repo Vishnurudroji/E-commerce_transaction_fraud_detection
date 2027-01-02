@@ -32,6 +32,7 @@ ADMIN_NAV = [
     ("admin.datasets", "View Dataset", "table-2"),
     ("admin.preprocessing", "Preprocessing", "sliders-horizontal"),
     ("admin.training", "Training Dataset", "brain-circuit"),
+    ("admin.ieee", "IEEE-CIS comparison", "chart-spline"),
     ("admin.testing", "Testing Dataset", "flask-conical"),
     ("admin.results", "View Results", "chart-no-axes-combined"),
     ("admin.graphs", "View Graphs", "chart-spline"),

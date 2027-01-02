@@ -1,0 +1,55 @@
+{% extends 'layouts/app.html' %}
+{% block title %}IEEE-CIS comparison · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div><div class="eyebrow">Research · IEEE-CIS</div>
+<h1>Does graph context help?</h1><p>590,540 purchases · 70% training · 15% validation · 15% test</p></div>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-primary" {% if running or not ready %}disabled{% endif %}>{{ 'Training…' if running else 'Train all three models' }}</button></form></div>
+{% if not ready %}<p>Place IEEE_clean.zip in the data folder to enable training.</p>{% endif %}
+{% if running %}<p>Training locally. Refresh to see progress. Previous completed metrics remain visible.</p>{% endif %}
+{% if failed %}<p>Training failed. See the log below. Previous results have been retained.</p>{% endif %}
+{% if recommended %}
+<section class="card card-pad">
+<div class="eyebrow">Selected by validation fraud F1</div>
+<h2>{{ recommended.model }} · {{ '%.2f'|format(100*(recommended.F1|float)) }}%</h2>
+<p>Frozen cutoff {{ '%.4f'|format(recommended.threshold|float) }}. The test results below measure performance on later purchases. This selection does not switch the live model.</p>
+</section>
+{% endif %}
+{% if rows %}
+<p><a href="{{ url_for('admin.ieee_metrics') }}">Download comparison CSV</a></p>
+{% for split in ['test','validation'] %}
+<section class="card card-pad" style="overflow:auto;margin-bottom:16px">
+<h2>{{ split|title }} · last completed run</h2>
+<table class="table" style="width:100%;white-space:nowrap">
+<thead><tr>{% for h in ['Model','Policy','Cutoff','Accuracy','Precision','Recall','F1','ROC-AUC','AP','TP','FP','FN','TN'] %}<th style="padding:9px;text-align:left">{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows if row.split==split %}<tr>
+<td>{{ row.model }}</td><td>{{ 'Max F1' if row.mode=='balanced' else '75% target' }}</td>
+<td>{{ '%.4f'|format(row.threshold|float) }}</td>
+{% for c in ['accuracy','precision','recall','F1','ROC_AUC','AP'] %}<td style="padding:9px">{{ '%.2f'|format(100*(row[c]|float)) }}%</td>{% endfor %}
+{% for c in ['TP','FP','FN','TN'] %}<td style="padding:9px">{{ row[c] }}</td>{% endfor %}
+</tr>{% endfor %}</tbody></table></section>
+{% endfor %}{% endif %}
+{% if rows and not running %}
+<section class="card card-pad" style="margin-bottom:16px">
+<div class="eyebrow">Replay a held-out purchase</div>
+<h2>Transaction lookup</h2>
+<p>Enter a test TransactionID to compare recorded risk scores. The initial example is the first labelled fraud in the test period.</p>
+<form method="get" class="page-actions">
+<input name="transaction" aria-label="Test transaction ID" class="form-control" pattern="[0-9]+" maxlength="12" value="{{ selection or (example.TransactionID if example else '') }}">
+<button class="btn btn-primary">Compare scores</button>
+</form>
+{% if example %}
+<p>Recorded outcome · <strong>{{ 'Fraud' if example.isFraud=='1' else 'Legitimate' }}</strong></p>
+<div class="grid-3">
+{% for r in rows if r.split=='test' and r.mode=='balanced' %}
+<div class="card card-pad"><div class="eyebrow">{{ r.model }}</div>
+<h3>{{ 'Flag for review' if (example[r.model]|float)>=(r.threshold|float) else 'No alert' }}</h3>
+Risk score {{ '%.4f'|format(example[r.model]|float) }} · Cutoff {{ '%.4f'|format(r.threshold|float) }}</div>
+{% endfor %}</div>
+{% else %}<p>No matching test record. Try another ID.</p>{% endif %}</section>
+{% endif %}
+<section class="card card-pad"><h3>How to read this comparison</h3>
+<p>Both LightGBM models use the same training rows. Hybrid adds 32 frozen GraphSAGE features. The GNN learns from the earliest quarter of training. Each graph edge uses an earlier transaction.</p>
+<p>AP measures average precision. The 75% policy requires at least 75% precision on validation. Later precision can fall. These experiments stay separate from the active prediction model.</p>
+{% if progress %}<details open><summary>Training log</summary><pre style="overflow:auto">{{ progress|join('\n') }}</pre></details>{% endif %}</section>
+{% endblock %}

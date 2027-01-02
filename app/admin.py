@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from threading import Lock
 from datetime import datetime
 from pathlib import Path
 
@@ -585,3 +586,66 @@ def download_report(experiment_id: int):
         as_attachment=True,
         download_name=f"fraudshield_experiment_{experiment.id}_report.csv",
     )
+
+# Separate benchmark workspace. Never replace an active production model.
+_ieee_lock = Lock()
+_ieee_job = None
+
+@admin_bp.route("/ieee", methods=["GET", "POST"])
+@admin_required
+def ieee():
+    import subprocess
+    import sys
+    global _ieee_job
+    root = Path(__file__).resolve().parents[1]
+    folder = root / "ieee_results"
+    folder.mkdir(exist_ok=True)
+    ready = (root / "data" / "IEEE_clean.zip").is_file()
+    with _ieee_lock:
+        state = _ieee_job.poll() if _ieee_job else 0
+        if request.method == "POST":
+            if not ready:
+                abort(400)
+            if state is None:
+                flash("A comparison is already running.", "warning")
+            else:
+                with (folder / "training.log").open("wb") as log:
+                    _ieee_job = subprocess.Popen(
+                        [sys.executable, "-u", str(root / "train_ieee.py")],
+                        cwd=root, stdout=log, stderr=subprocess.STDOUT)
+            return redirect(url_for("admin.ieee"))
+    path = folder / "metrics.csv"
+    rows = []
+    if path.is_file():
+        with path.open(encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+    # Choose before reading test scores. Keep all models visible for comparison.
+    recommended = max(
+        (row for row in rows if row["split"] == "validation" and row["mode"] == "balanced"),
+        key=lambda row: float(row["F1"]),
+        default=None,
+    )
+    example = None
+    selection = request.args.get("transaction", "").strip()
+    scores = folder / "scores.csv"
+    if rows and scores.exists() and state is not None:
+        with scores.open(encoding="utf-8") as stream:
+            for record in csv.DictReader(stream):
+                if selection and record["TransactionID"] != selection:
+                    continue
+                if not selection and record["isFraud"] != "1":
+                    continue
+                example = record
+                break
+    log = folder / "training.log"
+    progress = log.read_text(errors="replace").splitlines()[-8:] if log.exists() else []
+    return render_template("admin/ieee.html", rows=rows, recommended=recommended, example=example, selection=selection, ready=ready, running=state is None,
+                           failed=bool(state), progress=progress)
+
+@admin_bp.get("/ieee/metrics")
+@admin_required
+def ieee_metrics():
+    path = Path(__file__).resolve().parents[1] / "ieee_results" / "metrics.csv"
+    if not path.is_file():
+        abort(404)
+    return send_file(path, as_attachment=True, download_name="IEEE_comparison.csv")

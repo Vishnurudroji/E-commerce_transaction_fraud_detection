@@ -1,5 +1,7 @@
 # FraudShield — Advanced GNN + ML Hybrid Fraud Detection
 
+**IEEE-CIS experiment** • See [Windows setup and benchmark](START_HERE.md). Run `START_V3.bat` with Python 3.12, then open **IEEE-CIS comparison** as a local demo administrator. The tracked dataset is already in `data/IEEE_clean.zip`. Use the separate comparison page for this file.
+
 **Project 6** of a unified Flask project shell, built as a real, working application rather than a visual mock-up. FraudShield scores e-commerce transactions with three experiment scenarios, stores the measured results, explains each decision, and exposes the stored transaction–entity graph through an interactive explorer.
 
 > **Scope disclosure.** The workspace supplied for this task did not contain Projects 1–5 or a pre-existing unified six-project application. This repository therefore delivers **Project 6 only**, inside a new unified-style shell (shared auth, roles, database, navigation, themes, error pages, and API). The public project hub reserves the other five slots and labels them as external modules; no missing project was recreated or claimed as preserved.

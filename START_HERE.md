@@ -1,0 +1,37 @@
+# FraudShield V3 • Windows local demo
+
+Clone this repository or extract the GitHub source ZIP into a folder such as `D:\FraudShieldV3`. Keep your existing project and database separate. This package is based on Vishnurudroji/E-commerce_transaction_fraud_detection at revision 847a750. It does not include unpublished changes from your computer.
+
+1. Install 64-bit Python 3.12 with the Windows Python launcher if needed.
+2. Double-click START_V3.bat. Internet is required for the first installation. Leave the terminal open. It creates an isolated environment and a separate local demo database.
+3. Open http://127.0.0.1:5000/login and use the local demo credentials printed in the terminal. Keep the site on localhost.
+4. Open **IEEE-CIS comparison** from the admin sidebar. You can also reach it from Training Dataset. Run training once to generate local metrics and enable replay. The data file already lives at data/IEEE_clean.zip. Do not upload it through the original dataset page.
+5. Compare all three scores on one transaction. The default is deliberately the first known fraud. Enter any other ID from ieee_results/scores.csv for a different example. These scores are saved predictions on the held-out period, not predictions on new customer input.
+6. To repeat the experiment, click **Train all three models** once. Refresh periodically. A completed run replaces the benchmark files. Copy ieee_results first to keep old results. Do not run a second server or command-line training at the same time. Stop the server with Ctrl+C after training finishes.
+
+## Research question
+
+Do graph embeddings improve fraud detection compared with the same tabular classifier? The key comparison is Hybrid versus Tabular on the same test rows, using the same model family, time boundaries, features and tuning budget. Only the hybrid receives the 32 extra dimensions.
+
+Reference: Sarwosri et al., E-Commerce Transaction Fraud Detection Using GNN-Based Feature Embedding and Machine Learning Methods, IEEE Access, 2026, DOI 10.1109/ACCESS.2026.3699163. This project follows the three scenarios and the idea of combining learned relational embeddings with transaction attributes. The paper uses another dataset and compares ANN, Random Forest and Gradient Boosting. Its hybrid Random Forest F1 of 60.91% is not a directly comparable benchmark. The original app still offers its previous model choices. The separate IEEE experiment uses LightGBM as the gradient boosting implementation and weighted loss instead of synthetic graph nodes.
+
+## Experimental design
+
+- The 590,540 labelled IEEE-CIS transactions come from the cleaned subset of the public Kaggle copy at https://www.kaggle.com/datasets/lnasiri007/ieeecis-fraud-detection. Check the applicable dataset terms before further redistribution. The cleaned ZIP is tracked. Generated weights, predictions and logs stay local.
+- Earliest 103,343 rows train the residual GraphSAGE encoder. The following 310,035 train both LightGBM heads. Validation and test have 88,581 rows each. The GNN-only row evaluates the encoder's own classifier, which has less labelled training data than the tree models.
+- Earlier unlabelled purchases can become neighbours during validation and testing. No same-second or future edges are allowed. Aggregate means freeze at validation. Rolling counts and independently supplied causal ratios update with previous events. The anonymized data is assumed available when scoring.
+- Card, email and device codes are imperfect proxies. Missing keys and generic devices are excluded from the graph. Unseen categorical codes map to the LightGBM missing branch.
+- Validation selects boosting rounds by average precision (AP) and thresholds by fraud F1. The secondary policy requires 75% validation precision. AP and ROC-AUC are threshold independent. Continuous scores are uncalibrated. Repeated development on the same test window warrants confirmation on a new period.
+- Reproduction from the activated V3 environment uses python train_ieee.py and python -m pytest -q. The standalone model files require preprocessing and transaction history. The new route leaves the existing model registry and live prediction endpoint unchanged. The Windows launcher is for a single local development server only.
+
+## Reference run on the bundled ZIP
+
+The history features include 10-minute and seven-day counts, prior amount changes, email and device changes, and differences in count fields. Two grouping rules use card and address, with and without estimated start day. A first purchase never inherits another group's last timestamp. Both tree models use up to 1,000 rounds with early stopping.
+
+| Model | Validation F1 | Test precision | Test recall | Test F1 | Test ROC-AUC | Test AP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tabular | 65.05% | 62.57% | 46.19% | 53.14% | 89.28% | 51.67% |
+| GraphSAGE | 41.39% | 46.87% | 35.74% | 40.56% | 83.57% | 38.59% |
+| Hybrid | 63.74% | 60.72% | 48.39% | 53.86% | 88.80% | 51.23% |
+
+Validation selected Tabular. Hybrid detected 68 more frauds on the test period and raised 113 more false alarms. Rerun the experiment locally to regenerate the reports. These are measured research results on one historical period. The project does not install trained weights or update the deployed classifier.

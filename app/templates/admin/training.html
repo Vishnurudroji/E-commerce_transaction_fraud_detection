@@ -10,6 +10,7 @@
     <p>Launch one of the three scenarios against a completed preprocessing run. Training happens in a background thread and writes only measured metrics.</p>
   </div>
   <div class="page-actions">
+    <a class="btn btn-secondary" href="{{ url_for('admin.ieee') }}">IEEE-CIS comparison</a>
     <a class="btn btn-secondary" href="{{ url_for('admin.preprocessing') }}">{{ icon('sliders-horizontal', 'i-sm') }} Preprocessing</a>
     <a class="btn btn-primary" href="{{ url_for('admin.results') }}">{{ icon('chart-no-axes-combined', 'i-sm') }} View results</a>
   </div>
